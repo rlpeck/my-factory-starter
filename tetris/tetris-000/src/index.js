@@ -4,7 +4,7 @@ import { createPiece } from './pieces.js';
 
 import { createBoard, moveHorizontal, rotatePiece, dropPiece, FALL_INTERVAL_MS } from './game.js';
 
-const state = { board: createBoard(), activePiece: createPiece() };
+const state = { board: createBoard(), activePiece: createPiece(), score: 0, lines: 0 };
 
 // A redirected invocation produces a plain, finite snapshot for pipes and logs.
 if (!process.stdin.isTTY || !process.stdout.isTTY) {

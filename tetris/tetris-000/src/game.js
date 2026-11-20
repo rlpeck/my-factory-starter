@@ -31,6 +31,21 @@ export function rotatePiece(state) {
   return true;
 }
 
+// Remove full rows together so adjacent clears cannot be skipped.
+// Award 100/300/500/800 points for one/two/three/four lines.
+export function clearLines(state) {
+  const remaining = state.board.filter(row => !row.every(Boolean));
+  const cleared = BOARD_HEIGHT - remaining.length;
+  if (!cleared) return 0;
+  state.board = [
+    ...Array.from({ length: cleared }, () => Array(BOARD_WIDTH).fill(null)),
+    ...remaining,
+  ];
+  state.lines = (state.lines ?? 0) + cleared;
+  state.score = (state.score ?? 0) + [0, 100, 300, 500, 800][cleared];
+  return cleared;
+}
+
 // Gravity and soft drop share the same step: descend, or lock and spawn.
 export function dropPiece(state, random = Math.random) {
   const piece = state.activePiece;
@@ -42,6 +57,7 @@ export function dropPiece(state, random = Math.random) {
     for (const [dx, dy] of piece.cells) {
       state.board[piece.y + dy][piece.x + dx] = piece.type;
     }
+    clearLines(state);
     const next = createPiece(random);
     // Leave no active piece if the stack blocks spawning; never overwrite it.
     state.activePiece = canPlace(state.board, next) ? next : null;
