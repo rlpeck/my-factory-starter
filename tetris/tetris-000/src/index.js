@@ -2,7 +2,9 @@ import readline from 'node:readline';
 import { renderDisplay } from './display.js';
 import { createPiece } from './pieces.js';
 
-const state = { activePiece: createPiece() };
+import { createBoard, moveHorizontal } from './game.js';
+
+const state = { board: createBoard(), activePiece: createPiece() };
 
 // A redirected invocation produces a plain, finite snapshot for pipes and logs.
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -19,6 +21,10 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
 
   process.stdin.on('keypress', (text, key) => {
     if (key?.name === 'q' || (key?.ctrl && key.name === 'c')) quit();
+    const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
+    if (direction && moveHorizontal(state, direction)) {
+      process.stdout.write('\x1b[H' + renderDisplay(state));
+    }
   });
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
