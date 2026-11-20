@@ -1,11 +1,10 @@
 import readline from 'node:readline';
 import { renderDisplay } from './display.js';
-import { createPiece } from './pieces.js';
-
-import { createBoard, moveHorizontal, rotatePiece, dropPiece, hardDrop } from './game.js';
+import { restartGame, moveHorizontal, rotatePiece, dropPiece, hardDrop } from './game.js';
 import { getFallInterval } from './progression.js';
 
-const state = { board: createBoard(), activePiece: createPiece(), score: 0, lines: 0 };
+const state = {};
+restartGame(state);
 
 // A redirected invocation produces a plain, finite snapshot for pipes and logs.
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -17,12 +16,13 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
   process.stdout.write('\x1b[?1049h\x1b[?25l\x1b[H' + renderDisplay(state));
 
   function redraw() {
-    process.stdout.write('\x1b[H' + renderDisplay(state));
+    process.stdout.write('\x1b[H\x1b[J' + renderDisplay(state));
   }
 
   let gravity;
   function scheduleGravity() {
     clearTimeout(gravity);
+    if (state.gameOver) return;
     gravity = setTimeout(() => {
       if (dropPiece(state)) redraw();
       scheduleGravity();
@@ -36,6 +36,14 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
 
   process.stdin.on('keypress', (text, key) => {
     if (key?.name === 'q' || (key?.ctrl && key.name === 'c')) quit();
+    if (state.gameOver) {
+      if (key?.name === 'r') {
+        restartGame(state);
+        redraw();
+        scheduleGravity();
+      }
+      return;
+    }
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
     const previousInterval = getFallInterval(state);
     const changed = key?.name === 'space'
@@ -46,7 +54,7 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
           ? dropPiece(state)
           : direction && moveHorizontal(state, direction);
     if (changed) redraw();
-    if (getFallInterval(state) !== previousInterval) scheduleGravity();
+    if (state.gameOver || getFallInterval(state) !== previousInterval) scheduleGravity();
   });
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
