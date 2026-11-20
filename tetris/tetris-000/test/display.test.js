@@ -20,6 +20,8 @@ test('score can be rendered', () => {
 
 test('entry point prints a plain snapshot when redirected', () => {
   const output = execFileSync(process.execPath, ['src/index.js'], { encoding: 'utf8' });
-  assert.equal(output, renderDisplay() + '\n');
+  assert.equal(output.trimEnd().split('\n').length, 24);
+  assert.equal((output.match(/\[\]/g) ?? []).length, 4);
+  assert.match(output, /^TETRIS \| Score: 0\n/);
   assert.ok(!output.includes('\x1b'));
 });

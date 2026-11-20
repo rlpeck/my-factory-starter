@@ -1,13 +1,17 @@
 export const BOARD_WIDTH = 10;
 export const BOARD_HEIGHT = 20;
 
-export function renderDisplay({ score = 0 } = {}) {
+export function renderDisplay({ score = 0, activePiece = null } = {}) {
   const border = `+${'-'.repeat(BOARD_WIDTH * 2)}+`;
-  const emptyRow = `|${' '.repeat(BOARD_WIDTH * 2)}|`;
+  const activeCells = new Set(activePiece?.cells.map(([x, y]) =>
+    `${x + activePiece.x},${y + activePiece.y}`));
+  const boardRows = Array.from({ length: BOARD_HEIGHT }, (_, y) =>
+    '|' + Array.from({ length: BOARD_WIDTH }, (_, x) =>
+      activeCells.has(`${x},${y}`) ? '[]' : '  ').join('') + '|');
   return [
     `TETRIS | Score: ${score}`,
     border,
-    ...Array(BOARD_HEIGHT).fill(emptyRow),
+    ...boardRows,
     border,
     'Quit: Q / Ctrl+C',
   ].join('\n');
