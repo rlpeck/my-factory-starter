@@ -1,4 +1,7 @@
 import { BOARD_WIDTH, BOARD_HEIGHT } from './display.js';
+import { createPiece } from './pieces.js';
+
+export const FALL_INTERVAL_MS = 1000;
 
 export function createBoard() {
   return Array.from({ length: BOARD_HEIGHT }, () => Array(BOARD_WIDTH).fill(null));
@@ -25,6 +28,24 @@ export function rotatePiece(state) {
   };
   if (!canPlace(state.board, candidate)) return false;
   state.activePiece = candidate;
+  return true;
+}
+
+// Gravity and soft drop share the same step: descend, or lock and spawn.
+export function dropPiece(state, random = Math.random) {
+  const piece = state.activePiece;
+  if (!piece) return false;
+  const candidate = { ...piece, y: piece.y + 1 };
+  if (canPlace(state.board, candidate)) {
+    state.activePiece = candidate;
+  } else {
+    for (const [dx, dy] of piece.cells) {
+      state.board[piece.y + dy][piece.x + dx] = piece.type;
+    }
+    const next = createPiece(random);
+    // Leave no active piece if the stack blocks spawning; never overwrite it.
+    state.activePiece = canPlace(state.board, next) ? next : null;
+  }
   return true;
 }
 

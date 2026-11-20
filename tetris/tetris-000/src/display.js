@@ -13,6 +13,6 @@ export function renderDisplay({ score = 0, activePiece = null, board = [] } = {}
     border,
     ...boardRows,
     border,
-    'Move: Left/Right | Rotate: Up | Quit: Q / Ctrl+C',
+    'Move: Left/Right | Rotate: Up | Drop: Down | Quit: Q / Ctrl+C',
   ].join('\n');
 }
