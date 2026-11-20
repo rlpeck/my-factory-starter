@@ -1,7 +1,7 @@
 import { BOARD_WIDTH, BOARD_HEIGHT } from './display.js';
 import { createPiece } from './pieces.js';
 
-export const FALL_INTERVAL_MS = 1000;
+export { FALL_INTERVAL_MS } from './progression.js';
 
 export function createBoard() {
   return Array.from({ length: BOARD_HEIGHT }, () => Array(BOARD_WIDTH).fill(null));
@@ -63,6 +63,15 @@ export function dropPiece(state, random = Math.random) {
     state.activePiece = canPlace(state.board, next) ? next : null;
   }
   return true;
+}
+
+// Descend to the last valid row, then lock exactly once (including at the floor).
+export function hardDrop(state, random = Math.random) {
+  if (!state.activePiece) return false;
+  while (canPlace(state.board, { ...state.activePiece, y: state.activePiece.y + 1 })) {
+    state.activePiece.y++;
+  }
+  return dropPiece(state, random);
 }
 
 export function moveHorizontal(state, direction) {

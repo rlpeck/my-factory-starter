@@ -2,7 +2,8 @@ import readline from 'node:readline';
 import { renderDisplay } from './display.js';
 import { createPiece } from './pieces.js';
 
-import { createBoard, moveHorizontal, rotatePiece, dropPiece, FALL_INTERVAL_MS } from './game.js';
+import { createBoard, moveHorizontal, rotatePiece, dropPiece, hardDrop } from './game.js';
+import { getFallInterval } from './progression.js';
 
 const state = { board: createBoard(), activePiece: createPiece(), score: 0, lines: 0 };
 
@@ -19,9 +20,15 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
     process.stdout.write('\x1b[H' + renderDisplay(state));
   }
 
-  const gravity = setInterval(() => {
-    if (dropPiece(state)) redraw();
-  }, FALL_INTERVAL_MS);
+  let gravity;
+  function scheduleGravity() {
+    clearTimeout(gravity);
+    gravity = setTimeout(() => {
+      if (dropPiece(state)) redraw();
+      scheduleGravity();
+    }, getFallInterval(state));
+  }
+  scheduleGravity();
 
   function quit() {
     process.exit(0);
@@ -30,17 +37,21 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
   process.stdin.on('keypress', (text, key) => {
     if (key?.name === 'q' || (key?.ctrl && key.name === 'c')) quit();
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
-    const changed = key?.name === 'up'
-      ? rotatePiece(state)
-      : key?.name === 'down'
-        ? dropPiece(state)
-        : direction && moveHorizontal(state, direction);
+    const previousInterval = getFallInterval(state);
+    const changed = key?.name === 'space'
+      ? hardDrop(state)
+      : key?.name === 'up'
+        ? rotatePiece(state)
+        : key?.name === 'down'
+          ? dropPiece(state)
+          : direction && moveHorizontal(state, direction);
     if (changed) redraw();
+    if (getFallInterval(state) !== previousInterval) scheduleGravity();
   });
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
   process.on('exit', () => {
-    clearInterval(gravity);
+    clearTimeout(gravity);
     process.stdin.setRawMode(false);
     process.stdout.write('\x1b[?25h\x1b[?1049l');
   });
