@@ -1,5 +1,5 @@
 - [x] Set up a Node.js terminal application that starts with `npm start` and displays an empty Tetris board, score, and controls within 24 terminal rows.
-- [ ] Add the seven tetromino shapes, random piece generation, and rendering of an active piece on the board.
+- [x] Add the seven tetromino shapes, random piece generation, and rendering of an active piece on the board.
 - [ ] Add keyboard movement left and right with board-boundary and occupied-cell collision checks.
 - [ ] Add piece rotation with collision checks so rotations never overlap occupied cells or leave the board.
 - [ ] Add timed gravity, soft drop, and piece locking, spawning a new piece after each lock.
