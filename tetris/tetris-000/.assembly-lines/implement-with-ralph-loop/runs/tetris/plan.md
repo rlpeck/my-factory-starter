@@ -6,5 +6,5 @@
 - [x] Add completed-line removal and score updates, with tests for single and multiple line clears.
 - [x] Add hard drop and increasing fall speed as cleared lines accumulate, showing the current level in the display.
 - [x] Add game-over detection and restart controls, keeping all messages and the complete display within 24 terminal rows.
-- [ ] Add pause, quit, and safe terminal cleanup on exit or interruption, and show the supported controls.
+- [x] Add pause, quit, and safe terminal cleanup on exit or interruption, and show the supported controls.
 - [ ] Add automated coverage for movement, rotation, locking, spawning, and game-over rules; verify `npm start` and the 24-row display limit in a terminal and document how to play.
