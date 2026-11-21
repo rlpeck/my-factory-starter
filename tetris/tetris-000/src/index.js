@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import { renderDisplay } from './display.js';
-import { restartGame, moveHorizontal, rotatePiece, dropPiece, hardDrop } from './game.js';
+import { restartGame, moveHorizontal, rotatePiece, dropPiece, hardDrop, togglePause } from './game.js';
 import { getFallInterval } from './progression.js';
 
 const state = {};
@@ -10,6 +10,21 @@ restartGame(state);
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
   console.log(renderDisplay(state));
 } else {
+  let gravity;
+  const previousRawMode = Boolean(process.stdin.isRaw);
+  // Register before changing terminal state, including for startup failures.
+  process.on('exit', () => {
+    clearTimeout(gravity);
+    try {
+      process.stdin.setRawMode(previousRawMode);
+    } finally {
+      process.stdout.write('\x1b[?25h\x1b[?1049l');
+    }
+  });
+  process.on('SIGINT', quit);
+  process.on('SIGTERM', quit);
+  process.on('SIGHUP', quit);
+  process.stdin.on('end', quit);
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
   process.stdin.resume();
@@ -19,10 +34,9 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
     process.stdout.write('\x1b[H\x1b[J' + renderDisplay(state));
   }
 
-  let gravity;
   function scheduleGravity() {
     clearTimeout(gravity);
-    if (state.gameOver) return;
+    if (state.gameOver || state.paused) return;
     gravity = setTimeout(() => {
       if (dropPiece(state)) redraw();
       scheduleGravity();
@@ -44,6 +58,13 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
       }
       return;
     }
+    if (key?.name === 'p') {
+      togglePause(state);
+      redraw();
+      scheduleGravity();
+      return;
+    }
+    if (state.paused) return;
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
     const previousInterval = getFallInterval(state);
     const changed = key?.name === 'space'
@@ -55,12 +76,5 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
           : direction && moveHorizontal(state, direction);
     if (changed) redraw();
     if (state.gameOver || getFallInterval(state) !== previousInterval) scheduleGravity();
-  });
-  process.on('SIGINT', quit);
-  process.on('SIGTERM', quit);
-  process.on('exit', () => {
-    clearTimeout(gravity);
-    process.stdin.setRawMode(false);
-    process.stdout.write('\x1b[?25h\x1b[?1049l');
   });
 }

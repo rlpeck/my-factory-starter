@@ -10,8 +10,14 @@ export function createBoard() {
 export function restartGame(state, random = Math.random) {
   Object.assign(state, {
     board: createBoard(), activePiece: createPiece(random),
-    score: 0, lines: 0, gameOver: false,
+    score: 0, lines: 0, gameOver: false, paused: false,
   });
+}
+
+export function togglePause(state) {
+  if (state.gameOver) return false;
+  state.paused = !state.paused;
+  return true;
 }
 
 export function canPlace(board, piece) {
@@ -26,7 +32,7 @@ export function canPlace(board, piece) {
 // No wall kicks: a blocked rotation leaves the active piece unchanged.
 export function rotatePiece(state) {
   const piece = state.activePiece;
-  if (state.gameOver || !piece) return false;
+  if (state.gameOver || state.paused || !piece) return false;
   if (piece.type === 'O') return true;
   const height = Math.max(...piece.cells.map(([, y]) => y)) + 1;
   const candidate = {
@@ -56,7 +62,7 @@ export function clearLines(state) {
 // Gravity and soft drop share the same step: descend, or lock and spawn.
 export function dropPiece(state, random = Math.random) {
   const piece = state.activePiece;
-  if (state.gameOver || !piece) return false;
+  if (state.gameOver || state.paused || !piece) return false;
   const candidate = { ...piece, y: piece.y + 1 };
   if (canPlace(state.board, candidate)) {
     state.activePiece = candidate;
@@ -75,7 +81,7 @@ export function dropPiece(state, random = Math.random) {
 
 // Descend to the last valid row, then lock exactly once (including at the floor).
 export function hardDrop(state, random = Math.random) {
-  if (state.gameOver || !state.activePiece) return false;
+  if (state.gameOver || state.paused || !state.activePiece) return false;
   while (canPlace(state.board, { ...state.activePiece, y: state.activePiece.y + 1 })) {
     state.activePiece.y++;
   }
@@ -83,7 +89,7 @@ export function hardDrop(state, random = Math.random) {
 }
 
 export function moveHorizontal(state, direction) {
-  if (state.gameOver || !state.activePiece || (direction !== -1 && direction !== 1)) return false;
+  if (state.gameOver || state.paused || !state.activePiece || (direction !== -1 && direction !== 1)) return false;
   const candidate = { ...state.activePiece, x: state.activePiece.x + direction };
   if (!canPlace(state.board, candidate)) return false;
   state.activePiece = candidate;
