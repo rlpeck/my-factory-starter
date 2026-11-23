@@ -1,18 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { renderWelcome } from '../src/display.js';
+import { renderBoard } from '../src/display.js';
 
-test('welcome is colorful Unicode and fits within 24 rows', () => {
-  const screen = renderWelcome();
-  assert.ok(screen.split('\n').length <= 24);
+const stripAnsi = text => text.replace(/\x1b\[[0-9;]*m/g, '');
+
+test('board is colorful Unicode and fits within 24 terminal rows', () => {
+  const screen = renderBoard();
+  // Include the trailing newline printed by the entry point.
+  assert.ok(`${screen}\n`.split('\n').length <= 24);
   assert.match(screen, /\x1b\[96m/);
   assert.match(screen, /╔/);
   assert.match(screen, /T E T R I S/);
-  assert.match(screen, /Ctrl\+C/);
+  assert.match(screen, /Score: 0/);
+  assert.match(screen, /Lines: 0/);
+  assert.match(screen, /Q \/ Esc: quit/);
+  assert.match(screen, /Ctrl\+C: quit/);
 });
 
-test('program prints the welcome and exits when input is not a terminal', () => {
+test('empty board has exactly 20 rows of 10 two-column cells', () => {
+  const lines = stripAnsi(renderBoard()).split('\n');
+  assert.equal(lines[1], `╔${'═'.repeat(20)}╗`);
+  const boardRows = lines.filter(line => line.startsWith('║'));
+  assert.equal(boardRows.length, 20);
+  for (const row of boardRows) {
+    assert.equal(row.slice(0, 22), `║${'··'.repeat(10)}║`);
+  }
+  assert.equal(lines.at(-1), `╚${'═'.repeat(20)}╝`);
+});
+
+test('program prints the board and exits when input is not a terminal', () => {
   const result = spawnSync(process.execPath, ['src/index.js'], {
     cwd: new URL('..', import.meta.url),
     encoding: 'utf8',
@@ -21,5 +38,5 @@ test('program prints the welcome and exits when input is not a terminal', () => 
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
-  assert.equal(result.stdout, `${renderWelcome()}\n`);
+  assert.equal(result.stdout, `${renderBoard()}\n`);
 });

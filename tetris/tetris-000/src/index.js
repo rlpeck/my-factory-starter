@@ -1,8 +1,8 @@
 import { emitKeypressEvents } from 'node:readline';
-import { renderWelcome } from './display.js';
+import { renderBoard } from './display.js';
 
 const { stdin, stdout } = process;
-stdout.write(`${renderWelcome()}\n`);
+stdout.write(`${renderBoard()}\n`);
 
 if (stdin.isTTY) {
   const wasRaw = stdin.isRaw;
