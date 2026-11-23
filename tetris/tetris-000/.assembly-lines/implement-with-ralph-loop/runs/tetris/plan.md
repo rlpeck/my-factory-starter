@@ -6,5 +6,5 @@
 - [x] Add piece rotation with collision checks and wall adjustments so pieces rotate safely near walls and settled blocks.
 - [x] Clear completed rows, move remaining blocks downward, and update the displayed score and cleared-line count.
 - [x] Add hard drop, a next-piece preview, and increasing fall speed as the player clears lines, without exceeding the 24-row display budget.
-- [ ] Add pause and resume, spawn-blocked game over, and restart controls with all status messages contained in the existing display.
+- [x] Add pause and resume, spawn-blocked game over, and restart controls with all status messages contained in the existing display.
 - [ ] Add automated tests for game rules and display height, verify `npm start` and keyboard controls in a terminal, and document controls and runtime requirements.
