@@ -38,7 +38,10 @@ test('program prints the board and exits when input is not a terminal', () => {
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
-  assert.equal((stripAnsi(result.stdout).match(/██/g) ?? []).length, 4);
+  const rows = stripAnsi(result.stdout).split('\n');
+  const board = rows.filter(row => row.startsWith('║')).map(row => row.slice(0, 22)).join('\n');
+  assert.equal((board.match(/██/g) ?? []).length, 4);
+  assert.equal((stripAnsi(result.stdout).match(/██/g) ?? []).length, 8);
   assert.ok(result.stdout.split('\n').length <= 24);
   assert.match(result.stdout, /Score: 0/);
 });

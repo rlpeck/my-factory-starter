@@ -1,6 +1,6 @@
 import { emitKeypressEvents } from 'node:readline';
 import { renderBoard } from './display.js';
-import { createGame, move, rotate, step } from './game.js';
+import { createGame, fallDelay, hardDrop, move, rotate, step } from './game.js';
 
 const { stdin, stdout } = process;
 const game = createGame();
@@ -15,14 +15,19 @@ if (stdin.isTTY) {
   stdout.write('\x1b[?25l');
   let cleanedUp = false;
   const redraw = () => stdout.write(`\x1b[23A\r${display()}\n`);
-  const timer = setInterval(() => {
-    if (step(game)) redraw();
-  }, 700);
+  let timer;
+  function scheduleFall() {
+    timer = setTimeout(() => {
+      if (step(game)) redraw();
+      if (!cleanedUp) scheduleFall();
+    }, fallDelay(game));
+  }
+  scheduleFall();
 
   function cleanup() {
     if (cleanedUp) return;
     cleanedUp = true;
-    clearInterval(timer);
+    clearTimeout(timer);
     stdout.write('\x1b[0m\x1b[?25h');
     stdin.setRawMode(Boolean(wasRaw));
     stdin.pause();
@@ -41,7 +46,8 @@ if (stdin.isTTY) {
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
     if ((direction && move(game, direction)) ||
         (key?.name === 'down' && step(game)) ||
-        (key?.name === 'up' && rotate(game))) {
+        (key?.name === 'up' && rotate(game)) ||
+        (key?.name === 'space' && hardDrop(game))) {
       redraw();
     }
   }

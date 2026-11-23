@@ -4,6 +4,7 @@ export function createGame(random = Math.random) {
   return {
     board: Array.from({ length: 20 }, () => Array(10).fill(null)),
     activePiece: spawnPiece(random),
+    nextPiece: spawnPiece(random),
     stopped: false,
     score: 0,
     lines: 0,
@@ -17,6 +18,16 @@ export function move(game, dx) {
 
 export function rotate(game) {
   return !game.stopped && rotatePiece(game.activePiece, game.board);
+}
+
+export function fallDelay(game) {
+  return Math.max(100, 700 - Math.floor(game.lines / 10) * 60);
+}
+
+export function hardDrop(game) {
+  if (game.stopped) return false;
+  while (movePiece(game.activePiece, 0, game.board, 1)) {}
+  return step(game);
 }
 
 // Both gravity and soft drop advance one row, locking on contact.
@@ -38,7 +49,8 @@ export function step(game) {
     // Standard single/double/triple/Tetris awards, without a level multiplier.
     game.score += [0, 100, 300, 500, 800][cleared];
   }
-  game.activePiece = spawnPiece(game.random);
+  game.activePiece = game.nextPiece;
+  game.nextPiece = spawnPiece(game.random);
   if (!canPlace(game.activePiece, game.board)) {
     game.activePiece = null;
     game.stopped = true;
