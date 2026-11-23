@@ -1,6 +1,6 @@
 import { emitKeypressEvents } from 'node:readline';
 import { renderBoard } from './display.js';
-import { createGame, move, step } from './game.js';
+import { createGame, move, rotate, step } from './game.js';
 
 const { stdin, stdout } = process;
 const game = createGame();
@@ -40,7 +40,8 @@ if (stdin.isTTY) {
     }
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
     if ((direction && move(game, direction)) ||
-        (key?.name === 'down' && step(game))) {
+        (key?.name === 'down' && step(game)) ||
+        (key?.name === 'up' && rotate(game))) {
       redraw();
     }
   }

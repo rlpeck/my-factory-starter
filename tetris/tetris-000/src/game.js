@@ -1,4 +1,4 @@
-import { canPlace, movePiece, spawnPiece } from './pieces.js';
+import { canPlace, movePiece, rotatePiece, spawnPiece } from './pieces.js';
 
 export function createGame(random = Math.random) {
   return {
@@ -11,6 +11,10 @@ export function createGame(random = Math.random) {
 
 export function move(game, dx) {
   return !game.stopped && movePiece(game.activePiece, dx, game.board);
+}
+
+export function rotate(game) {
+  return !game.stopped && rotatePiece(game.activePiece, game.board);
 }
 
 // Both gravity and soft drop advance one row, locking on contact.

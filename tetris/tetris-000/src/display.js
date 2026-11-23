@@ -13,6 +13,7 @@ export function renderBoard(piece = null, board = []) {
     'Controls',
     '← / →: move',
     '↓: soft drop',
+    '↑: rotate',
     'Q / Esc: quit',
     'Ctrl+C: quit',
   ];

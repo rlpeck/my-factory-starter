@@ -24,6 +24,23 @@ export function movePiece(piece, dx, board = [], dy = 0) {
   return true;
 }
 
+// Rotate within a fixed box so four turns restore the original position.
+// Try nearby horizontal positions when a wall or settled block blocks the turn.
+export function rotatePiece(piece, board = []) {
+  if (piece.type === 'O') return true;
+  const size = piece.type === 'I' ? 4 : 3;
+  const cells = piece.cells.map(([x, y]) => [size - 1 - y, x]);
+  const offsets = piece.type === 'I' ? [0, -1, 1, -2, 2, -3, 3] : [0, -1, 1, -2, 2];
+  for (const dx of offsets) {
+    const candidate = { ...piece, cells, x: piece.x + dx };
+    if (!canPlace(candidate, board)) continue;
+    piece.cells = cells;
+    piece.x = candidate.x;
+    return true;
+  }
+  return false;
+}
+
 export function spawnPiece(random = Math.random) {
   const types = Object.keys(TETROMINOES);
   const type = types[Math.floor(random() * types.length)];
