@@ -11,6 +11,7 @@ export function renderBoard(piece = null) {
     'Lines: 0',
     '',
     'Controls',
+    '← / →: move',
     'Q / Esc: quit',
     'Ctrl+C: quit',
   ];

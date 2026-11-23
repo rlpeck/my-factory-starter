@@ -8,6 +8,15 @@ export const TETROMINOES = {
   L: { color: '\x1b[38;5;208m', cells: [[2, 0], [0, 1], [1, 1], [2, 1]] },
 };
 
+export function movePiece(piece, dx) {
+  const x = piece.x + dx;
+  if (!piece.cells.every(([cellX]) => x + cellX >= 0 && x + cellX < 10)) {
+    return false;
+  }
+  piece.x = x;
+  return true;
+}
+
 export function spawnPiece(random = Math.random) {
   const types = Object.keys(TETROMINOES);
   const type = types[Math.floor(random() * types.length)];

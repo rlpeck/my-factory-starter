@@ -1,6 +1,6 @@
 import { emitKeypressEvents } from 'node:readline';
 import { renderBoard } from './display.js';
-import { spawnPiece } from './pieces.js';
+import { movePiece, spawnPiece } from './pieces.js';
 
 const { stdin, stdout } = process;
 const activePiece = spawnPiece();
@@ -11,23 +11,35 @@ if (stdin.isTTY) {
   emitKeypressEvents(stdin);
   stdin.setRawMode(true);
   stdin.resume();
+  stdout.write('\x1b[?25l');
+  let cleanedUp = false;
 
   function cleanup() {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    stdout.write('\x1b[0m\x1b[?25h');
     stdin.setRawMode(Boolean(wasRaw));
     stdin.pause();
     stdin.removeListener('keypress', onKey);
     process.removeListener('SIGINT', cleanup);
     process.removeListener('SIGTERM', cleanup);
+    process.removeListener('exit', cleanup);
   }
 
   function onKey(text, key) {
     if (text?.toLowerCase() === 'q' || key?.name === 'escape' ||
         (key?.ctrl && key.name === 'c')) {
       cleanup();
+      return;
+    }
+    const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
+    if (direction && movePiece(activePiece, direction)) {
+      stdout.write(`\x1b[23A\r${renderBoard(activePiece)}\n`);
     }
   }
 
   stdin.on('keypress', onKey);
   process.once('SIGINT', cleanup);
   process.once('SIGTERM', cleanup);
+  process.once('exit', cleanup);
 }
