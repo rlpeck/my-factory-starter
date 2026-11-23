@@ -1,33 +1,31 @@
-import { renderDisplay } from './display.js';
+import { emitKeypressEvents } from 'node:readline';
+import { renderWelcome } from './display.js';
 
 const { stdin, stdout } = process;
-const terminal = Boolean(stdout.isTTY);
-const wasRaw = Boolean(stdin.isRaw);
-let stopped = false;
+stdout.write(`${renderWelcome()}\n`);
 
-function quit() {
-  if (stopped) return;
-  stopped = true;
-  if (stdin.isTTY) stdin.setRawMode(wasRaw);
-  stdin.removeListener('data', onInput);
-  stdin.pause();
-  if (terminal) stdout.write('\x1b[?25h\x1b[?1049l');
-  process.removeListener('SIGINT', quit);
-  process.removeListener('SIGTERM', quit);
+if (stdin.isTTY) {
+  const wasRaw = stdin.isRaw;
+  emitKeypressEvents(stdin);
+  stdin.setRawMode(true);
+  stdin.resume();
+
+  function cleanup() {
+    stdin.setRawMode(Boolean(wasRaw));
+    stdin.pause();
+    stdin.removeListener('keypress', onKey);
+    process.removeListener('SIGINT', cleanup);
+    process.removeListener('SIGTERM', cleanup);
+  }
+
+  function onKey(text, key) {
+    if (text?.toLowerCase() === 'q' || key?.name === 'escape' ||
+        (key?.ctrl && key.name === 'c')) {
+      cleanup();
+    }
+  }
+
+  stdin.on('keypress', onKey);
+  process.once('SIGINT', cleanup);
+  process.once('SIGTERM', cleanup);
 }
-
-function onInput(input) {
-  if (/[qQ\x03]/.test(input.toString())) quit();
-}
-
-process.once('SIGINT', quit);
-process.once('SIGTERM', quit);
-stdin.once('end', quit);
-process.once('exit', quit);
-if (stdin.isTTY) stdin.setRawMode(true);
-stdin.on('data', onInput);
-stdin.resume();
-// Avoid scrolling the final line on a 24-row terminal.
-stdout.write(terminal
-  ? `\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H${renderDisplay().replaceAll('\n', '\r\n')}`
-  : `${renderDisplay()}\n`);

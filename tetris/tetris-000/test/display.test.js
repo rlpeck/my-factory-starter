@@ -1,22 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { renderDisplay } from '../src/display.js';
-test('empty 10-by-20 board fits with score and controls in 24 rows', () => {
-  const rows = renderDisplay().split('\n');
-  assert.equal(rows.length, 24);
-  assert.match(rows[0], /Score: 0/);
-  assert.equal(rows[1], '+--------------------+');
-  assert.deepEqual(rows.slice(2,22), Array(20).fill('|                    |'));
-  assert.equal(rows[22], rows[1]);
-  assert.match(rows[23], /Q.*Ctrl\+C/);
+import { renderWelcome } from '../src/display.js';
+
+test('welcome is colorful Unicode and fits within 24 rows', () => {
+  const screen = renderWelcome();
+  assert.ok(screen.split('\n').length <= 24);
+  assert.match(screen, /\x1b\[96m/);
+  assert.match(screen, /╔/);
+  assert.match(screen, /T E T R I S/);
+  assert.match(screen, /Ctrl\+C/);
 });
-for (const input of ['q', 'Q', '\x03', '']) {
-  test(`clean exit for ${JSON.stringify(input)}`, () => {
-    const result = spawnSync(process.execPath, ['src/index.js'], { input, encoding: 'utf8', timeout: 2000 });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0);
-    assert.equal(result.stderr, '');
-    assert.equal(result.stdout.trimEnd(), renderDisplay());
+
+test('program prints the welcome and exits when input is not a terminal', () => {
+  const result = spawnSync(process.execPath, ['src/index.js'], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+    timeout: 3000,
   });
-}
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout, `${renderWelcome()}\n`);
+});
