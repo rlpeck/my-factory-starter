@@ -1,10 +1,11 @@
 import { emitKeypressEvents } from 'node:readline';
 import { renderBoard } from './display.js';
-import { movePiece, spawnPiece } from './pieces.js';
+import { createGame, move, step } from './game.js';
 
 const { stdin, stdout } = process;
-const activePiece = spawnPiece();
-stdout.write(`${renderBoard(activePiece)}\n`);
+const game = createGame();
+const display = () => renderBoard(game.activePiece, game.board);
+stdout.write(`${display()}\n`);
 
 if (stdin.isTTY) {
   const wasRaw = stdin.isRaw;
@@ -13,10 +14,15 @@ if (stdin.isTTY) {
   stdin.resume();
   stdout.write('\x1b[?25l');
   let cleanedUp = false;
+  const redraw = () => stdout.write(`\x1b[23A\r${display()}\n`);
+  const timer = setInterval(() => {
+    if (step(game)) redraw();
+  }, 700);
 
   function cleanup() {
     if (cleanedUp) return;
     cleanedUp = true;
+    clearInterval(timer);
     stdout.write('\x1b[0m\x1b[?25h');
     stdin.setRawMode(Boolean(wasRaw));
     stdin.pause();
@@ -33,8 +39,9 @@ if (stdin.isTTY) {
       return;
     }
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;
-    if (direction && movePiece(activePiece, direction)) {
-      stdout.write(`\x1b[23A\r${renderBoard(activePiece)}\n`);
+    if ((direction && move(game, direction)) ||
+        (key?.name === 'down' && step(game))) {
+      redraw();
     }
   }
 

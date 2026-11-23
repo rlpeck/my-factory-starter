@@ -5,13 +5,14 @@ const yellow = '\x1b[93m';
 const dim = '\x1b[2m';
 const reset = '\x1b[0m';
 
-export function renderBoard(piece = null) {
+export function renderBoard(piece = null, board = []) {
   const sidebar = [
     `${yellow}Score: 0${reset}`,
     'Lines: 0',
     '',
     'Controls',
     '← / →: move',
+    '↓: soft drop',
     'Q / Esc: quit',
     'Ctrl+C: quit',
   ];
@@ -19,8 +20,9 @@ export function renderBoard(piece = null) {
     const cells = Array.from({ length: 10 }, (_, column) => {
       const occupied = piece?.cells.some(([x, y]) =>
         piece.x + x === column && piece.y + y === row);
-      return occupied
-        ? `${TETROMINOES[piece.type].color}██${reset}`
+      const type = occupied ? piece.type : board[row]?.[column];
+      return type
+        ? `${TETROMINOES[type].color}██${reset}`
         : `${dim}··${reset}`;
     }).join('');
     return `${cyan}║${reset}${cells}${cyan}║${reset}` +

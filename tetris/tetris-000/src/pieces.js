@@ -8,12 +8,19 @@ export const TETROMINOES = {
   L: { color: '\x1b[38;5;208m', cells: [[2, 0], [0, 1], [1, 1], [2, 1]] },
 };
 
-export function movePiece(piece, dx) {
-  const x = piece.x + dx;
-  if (!piece.cells.every(([cellX]) => x + cellX >= 0 && x + cellX < 10)) {
-    return false;
-  }
-  piece.x = x;
+export function canPlace(piece, board = []) {
+  return piece.cells.every(([cellX, cellY]) => {
+    const x = piece.x + cellX;
+    const y = piece.y + cellY;
+    return x >= 0 && x < 10 && y >= 0 && y < 20 && !board[y]?.[x];
+  });
+}
+
+export function movePiece(piece, dx, board = [], dy = 0) {
+  const candidate = { ...piece, x: piece.x + dx, y: piece.y + dy };
+  if (!canPlace(candidate, board)) return false;
+  piece.x = candidate.x;
+  piece.y = candidate.y;
   return true;
 }
 
