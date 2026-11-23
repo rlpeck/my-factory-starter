@@ -1,8 +1,10 @@
 import { emitKeypressEvents } from 'node:readline';
 import { renderBoard } from './display.js';
+import { spawnPiece } from './pieces.js';
 
 const { stdin, stdout } = process;
-stdout.write(`${renderBoard()}\n`);
+const activePiece = spawnPiece();
+stdout.write(`${renderBoard(activePiece)}\n`);
 
 if (stdin.isTTY) {
   const wasRaw = stdin.isRaw;

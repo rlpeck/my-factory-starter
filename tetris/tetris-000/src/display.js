@@ -1,9 +1,11 @@
+import { TETROMINOES } from './pieces.js';
+
 const cyan = '\x1b[96m';
 const yellow = '\x1b[93m';
 const dim = '\x1b[2m';
 const reset = '\x1b[0m';
 
-export function renderBoard() {
+export function renderBoard(piece = null) {
   const sidebar = [
     `${yellow}Score: 0${reset}`,
     'Lines: 0',
@@ -12,10 +14,17 @@ export function renderBoard() {
     'Q / Esc: quit',
     'Ctrl+C: quit',
   ];
-  const rows = Array.from({ length: 20 }, (_, row) =>
-    `${cyan}║${reset}${dim}${'··'.repeat(10)}${reset}${cyan}║${reset}` +
-    (sidebar[row] ? `  ${sidebar[row]}` : '')
-  );
+  const rows = Array.from({ length: 20 }, (_, row) => {
+    const cells = Array.from({ length: 10 }, (_, column) => {
+      const occupied = piece?.cells.some(([x, y]) =>
+        piece.x + x === column && piece.y + y === row);
+      return occupied
+        ? `${TETROMINOES[piece.type].color}██${reset}`
+        : `${dim}··${reset}`;
+    }).join('');
+    return `${cyan}║${reset}${cells}${cyan}║${reset}` +
+      (sidebar[row] ? `  ${sidebar[row]}` : '');
+  });
 
   return [
     `${cyan}     T E T R I S${reset}`,

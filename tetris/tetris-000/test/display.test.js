@@ -38,5 +38,7 @@ test('program prints the board and exits when input is not a terminal', () => {
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
-  assert.equal(result.stdout, `${renderBoard()}\n`);
+  assert.equal((stripAnsi(result.stdout).match(/██/g) ?? []).length, 4);
+  assert.ok(result.stdout.split('\n').length <= 24);
+  assert.match(result.stdout, /Score: 0/);
 });
