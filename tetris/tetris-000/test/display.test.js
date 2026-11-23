@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { renderBoard } from '../src/display.js';
+import { createGame } from '../src/game.js';
+import { TETROMINOES } from '../src/pieces.js';
 
 const stripAnsi = text => text.replace(/\x1b\[[0-9;]*m/g, '');
 
@@ -16,6 +18,28 @@ test('board is colorful Unicode and fits within 24 terminal rows', () => {
   assert.match(screen, /Lines: 0/);
   assert.match(screen, /Q \/ Esc: quit/);
   assert.match(screen, /Ctrl\+C: quit/);
+});
+
+test('all piece previews and game states stay within the terminal budget', () => {
+  for (const type of Object.keys(TETROMINOES)) {
+    for (const status of ['playing', 'paused', 'stopped']) {
+      const game = createGame(() => 0);
+      game.nextPiece = { type, cells: TETROMINOES[type].cells };
+      game.score = 123456;
+      game.lines = 100;
+      game.paused = status === 'paused';
+      game.stopped = status === 'stopped';
+      if (game.stopped) game.activePiece = null;
+      const screen = renderBoard(game.activePiece, game.board, game);
+      assert.equal(`${screen}\n`.split('\n').length, 24);
+      for (const row of stripAnsi(screen).split('\n')) {
+        assert.ok([...row].length <= 44, `row exceeds documented width: ${row}`);
+      }
+      assert.match(screen, /Score: 123456/);
+      if (game.paused) assert.match(screen, /PAUSED/);
+      if (game.stopped) assert.match(screen, /GAME OVER/);
+    }
+  }
 });
 
 test('empty board has exactly 20 rows of 10 two-column cells', () => {
