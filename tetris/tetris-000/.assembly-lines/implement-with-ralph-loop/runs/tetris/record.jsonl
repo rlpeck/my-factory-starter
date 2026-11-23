@@ -135,3 +135,4 @@
 {"time":"2026-11-23T18:09:21.770662722Z","kind":"usage","machine":"planner","provider":"openai-codex","model":"openai-codex/gpt-6.1-sol","input_tokens":6067,"output_tokens":360}
 {"time":"2026-11-23T18:09:21.770839492Z","kind":"result","machine":"planner","text":"{\"complete\": true}","result":{"complete":true}}
 {"time":"2026-11-23T18:09:21.770896508Z","kind":"end","machine":"planner"}
+{"time":"2026-11-23T18:09:21.79512092Z","kind":"run","run":"tetris","state":"finished"}
