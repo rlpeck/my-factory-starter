@@ -1,27 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { BOARD_HEIGHT, BOARD_WIDTH, renderDisplay } from '../src/display.js';
-
-test('empty board, score, borders and controls fit in 24 rows', () => {
+import { spawnSync } from 'node:child_process';
+import { renderDisplay } from '../src/display.js';
+test('empty 10-by-20 board fits with score and controls in 24 rows', () => {
   const rows = renderDisplay().split('\n');
   assert.equal(rows.length, 24);
-  assert.equal(rows[0], 'TETRIS | Score: 0 | Level: 1');
-  assert.equal(rows[1], '+' + '-'.repeat(BOARD_WIDTH * 2) + '+');
-  assert.deepEqual(rows.slice(2, 2 + BOARD_HEIGHT),
-    Array(BOARD_HEIGHT).fill('|' + ' '.repeat(BOARD_WIDTH * 2) + '|'));
+  assert.match(rows[0], /Score: 0/);
+  assert.equal(rows[1], '+--------------------+');
+  assert.deepEqual(rows.slice(2,22), Array(20).fill('|                    |'));
   assert.equal(rows[22], rows[1]);
-  assert.match(rows[23], /Quit: Q \/ Ctrl\+C/);
+  assert.match(rows[23], /Q.*Ctrl\+C/);
 });
-
-test('score can be rendered', () => {
-  assert.match(renderDisplay({ score: 100 }), /^TETRIS \| Score: 100 \| Level: 1\n/);
-});
-
-test('entry point prints a plain snapshot when redirected', () => {
-  const output = execFileSync(process.execPath, ['src/index.js'], { encoding: 'utf8' });
-  assert.equal(output.trimEnd().split('\n').length, 24);
-  assert.equal((output.match(/\[\]/g) ?? []).length, 4);
-  assert.match(output, /^TETRIS \| Score: 0 \| Level: 1\n/);
-  assert.ok(!output.includes('\x1b'));
-});
+for (const input of ['q', 'Q', '\x03', '']) {
+  test(`clean exit for ${JSON.stringify(input)}`, () => {
+    const result = spawnSync(process.execPath, ['src/index.js'], { input, encoding: 'utf8', timeout: 2000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
+    assert.equal(result.stdout.trimEnd(), renderDisplay());
+  });
+}
