@@ -10,6 +10,9 @@
     }
   },
   "features": {
+    "ghcr.io/devcontainers/features/go:1": {
+      "version": "1.27.4"
+    },
     "ghcr.io/lean-software-production/devcontainer-features/pi:1": {},
     "ghcr.io/lean-software-production/devcontainer-features/claude-code:1": {},
     "ghcr.io/lean-software-production/devcontainer-features/codex:1": {
