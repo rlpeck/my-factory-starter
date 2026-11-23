@@ -4,7 +4,7 @@ import { createGame, move, rotate, step } from './game.js';
 
 const { stdin, stdout } = process;
 const game = createGame();
-const display = () => renderBoard(game.activePiece, game.board);
+const display = () => renderBoard(game.activePiece, game.board, game);
 stdout.write(`${display()}\n`);
 
 if (stdin.isTTY) {

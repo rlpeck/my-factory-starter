@@ -5,10 +5,10 @@ const yellow = '\x1b[93m';
 const dim = '\x1b[2m';
 const reset = '\x1b[0m';
 
-export function renderBoard(piece = null, board = []) {
+export function renderBoard(piece = null, board = [], { score = 0, lines = 0 } = {}) {
   const sidebar = [
-    `${yellow}Score: 0${reset}`,
-    'Lines: 0',
+    `${yellow}Score: ${score}${reset}`,
+    `Lines: ${lines}`,
     '',
     'Controls',
     '← / →: move',

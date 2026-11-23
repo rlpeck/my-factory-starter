@@ -5,6 +5,8 @@ export function createGame(random = Math.random) {
     board: Array.from({ length: 20 }, () => Array(10).fill(null)),
     activePiece: spawnPiece(random),
     stopped: false,
+    score: 0,
+    lines: 0,
     random,
   };
 }
@@ -24,6 +26,17 @@ export function step(game) {
   const piece = game.activePiece;
   for (const [x, y] of piece.cells) {
     game.board[piece.y + y][piece.x + x] = piece.type;
+  }
+  const remaining = game.board.filter(row => !row.every(Boolean));
+  const cleared = game.board.length - remaining.length;
+  if (cleared) {
+    game.board = [
+      ...Array.from({ length: cleared }, () => Array(10).fill(null)),
+      ...remaining,
+    ];
+    game.lines += cleared;
+    // Standard single/double/triple/Tetris awards, without a level multiplier.
+    game.score += [0, 100, 300, 500, 800][cleared];
   }
   game.activePiece = spawnPiece(game.random);
   if (!canPlace(game.activePiece, game.board)) {
