@@ -2,7 +2,7 @@
 - [x] Render an empty 10-by-20 Tetris board with Unicode borders and compact score and controls displays, keeping the complete display within 24 terminal rows.
 - [x] Define all seven tetrominoes and render a randomly spawned active piece in a distinct color for each shape.
 - [x] Add terminal keyboard input for left and right movement, enforce board boundaries, and restore terminal settings on exit or interruption.
-- [ ] Add timed falling, soft drop, collision detection, piece locking, and spawning of subsequent pieces.
+- [x] Add timed falling, soft drop, collision detection, piece locking, and spawning of subsequent pieces.
 - [ ] Add piece rotation with collision checks and wall adjustments so pieces rotate safely near walls and settled blocks.
 - [ ] Clear completed rows, move remaining blocks downward, and update the displayed score and cleared-line count.
 - [ ] Add hard drop, a next-piece preview, and increasing fall speed as the player clears lines, without exceeding the 24-row display budget.
