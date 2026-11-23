@@ -1,6 +1,6 @@
 import { emitKeypressEvents } from 'node:readline';
 import { renderBoard } from './display.js';
-import { createGame, fallDelay, hardDrop, move, rotate, step } from './game.js';
+import { createGame, fallDelay, hardDrop, move, restart, rotate, step, togglePause } from './game.js';
 
 const { stdin, stdout } = process;
 const game = createGame();
@@ -17,6 +17,8 @@ if (stdin.isTTY) {
   const redraw = () => stdout.write(`\x1b[23A\r${display()}\n`);
   let timer;
   function scheduleFall() {
+    clearTimeout(timer);
+    if (cleanedUp || game.paused || game.stopped) return;
     timer = setTimeout(() => {
       if (step(game)) redraw();
       if (!cleanedUp) scheduleFall();
@@ -41,6 +43,19 @@ if (stdin.isTTY) {
     if (text?.toLowerCase() === 'q' || key?.name === 'escape' ||
         (key?.ctrl && key.name === 'c')) {
       cleanup();
+      return;
+    }
+    if (text?.toLowerCase() === 'p') {
+      if (togglePause(game)) {
+        redraw();
+        scheduleFall();
+      }
+      return;
+    }
+    if (text?.toLowerCase() === 'r') {
+      restart(game);
+      redraw();
+      scheduleFall();
       return;
     }
     const direction = key?.name === 'left' ? -1 : key?.name === 'right' ? 1 : 0;

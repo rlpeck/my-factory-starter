@@ -5,7 +5,7 @@ const yellow = '\x1b[93m';
 const dim = '\x1b[2m';
 const reset = '\x1b[0m';
 
-export function renderBoard(piece = null, board = [], { score = 0, lines = 0, nextPiece = null } = {}) {
+export function renderBoard(piece = null, board = [], { score = 0, lines = 0, nextPiece = null, paused = false, stopped = false } = {}) {
   const preview = Array.from({ length: 2 }, (_, y) =>
     Array.from({ length: 4 }, (_, x) =>
       nextPiece?.cells.some(([cx, cy]) => cx === x && cy === y)
@@ -26,6 +26,11 @@ export function renderBoard(piece = null, board = [], { score = 0, lines = 0, ne
     `Level: ${Math.floor(lines / 10) + 1}`,
     `Next: ${nextPiece?.type ?? '—'}`,
     ...preview,
+    'P: pause / resume',
+    'R: restart',
+    '',
+    stopped ? `${yellow}GAME OVER${reset}` : paused ? `${yellow}PAUSED${reset}` : '',
+    stopped ? 'R: play again' : paused ? 'P: resume' : '',
   ];
   const rows = Array.from({ length: 20 }, (_, row) => {
     const cells = Array.from({ length: 10 }, (_, column) => {

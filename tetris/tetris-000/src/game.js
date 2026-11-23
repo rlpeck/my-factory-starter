@@ -6,18 +6,29 @@ export function createGame(random = Math.random) {
     activePiece: spawnPiece(random),
     nextPiece: spawnPiece(random),
     stopped: false,
+    paused: false,
     score: 0,
     lines: 0,
     random,
   };
 }
 
+export function togglePause(game) {
+  if (game.stopped) return false;
+  game.paused = !game.paused;
+  return true;
+}
+
+export function restart(game) {
+  Object.assign(game, createGame(game.random));
+}
+
 export function move(game, dx) {
-  return !game.stopped && movePiece(game.activePiece, dx, game.board);
+  return !game.paused && !game.stopped && movePiece(game.activePiece, dx, game.board);
 }
 
 export function rotate(game) {
-  return !game.stopped && rotatePiece(game.activePiece, game.board);
+  return !game.paused && !game.stopped && rotatePiece(game.activePiece, game.board);
 }
 
 export function fallDelay(game) {
@@ -25,14 +36,14 @@ export function fallDelay(game) {
 }
 
 export function hardDrop(game) {
-  if (game.stopped) return false;
+  if (game.paused || game.stopped) return false;
   while (movePiece(game.activePiece, 0, game.board, 1)) {}
   return step(game);
 }
 
 // Both gravity and soft drop advance one row, locking on contact.
 export function step(game) {
-  if (game.stopped) return false;
+  if (game.paused || game.stopped) return false;
   if (movePiece(game.activePiece, 0, game.board, 1)) return true;
   const piece = game.activePiece;
   for (const [x, y] of piece.cells) {
