@@ -1,6 +1,6 @@
 # Tetris
 
-Build a game of Tetris that runs in the terminal.
+Build a game of Tetris that runs in the terminal. It should be colorful & non-ascii
 
 Start it with:
 
