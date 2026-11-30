@@ -1,0 +1,10 @@
+{
+  "name": "terminal-tetris",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node terminal.js",
+    "test": "node --test",
+    "test:pty": "python3 test/cli_pty.py"
+  }
+}
