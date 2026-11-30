@@ -9,11 +9,14 @@ case "$role" in
 esac
 printf '%s\n' "$PWD" >> "$0.calls"
 printf '%s\n' "$PWD" >> "$0.$role.calls"
+printf '%s\n' "$role" >> "$dir/sequence.calls"
 count=$(wc -l < "$0.$role.calls")
 printf '%s\n' "$@" > "$0.$role.args.$count"
 printf '%s\n' "$@" > "$0.$role.args"
 cat "$PI_CODING_AGENT_DIR/AGENTS.md" >> "$0.$role.args"
+cp "$0.$role.args" "$0.$role.args.$count"
 if [ "$role" = doer ] && [ -f "$dir/inject-untestable" ] && [ ! -f "$dir/injected" ]; then
+    cp .factory/plan.md "$dir/plan.before"
     cat > terminal-input.js <<'JS'
 // Deliberately coupled to live terminal input, time, and randomness.
 process.stdin.setRawMode(true);

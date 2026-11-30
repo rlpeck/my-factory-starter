@@ -9,17 +9,20 @@ import (
 )
 
 func (s *scenario) machineDir(role string) string {
-	return filepath.Join(s.root, "factory", "machines", role)
+	return filepath.Join(s.root, "factory", "assembly-lines", "careful", "machines", role)
 }
 
 func (s *scenario) prepareMachines() error {
+	if err := s.writeLine(defaultLine); err != nil {
+		return err
+	}
 	for _, role := range []string{"planner", "doer", "validator"} {
 		dir := s.machineDir(role)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 		for _, name := range []string{"AGENTS.md", ".gitignore", "CLAUDE.md", "config.toml"} {
-			data, err := os.ReadFile(filepath.Join("..", "machines", role, name))
+			data, err := os.ReadFile(filepath.Join("..", "assembly-lines", "careful", "machines", role, name))
 			if err != nil {
 				return err
 			}

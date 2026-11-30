@@ -14,204 +14,144 @@ import (
 )
 
 func main() {
+	lineDir := flag.String("line", "factory/assembly-lines/careful", "assembly line folder")
+	checkLine := flag.Bool("check-line", false, "validate the assembly line without running machines")
 	seed := flag.String("seed", "", "seed file")
 	target := flag.String("target", "", "target folder")
-	machinesDir := flag.String("machines", "factory/machines", "machine configuration folder")
 	maxAttempts := flag.Int("max-attempts", 3, "maximum attempts per task")
-	all := flag.Bool("all", false, "run until complete")
 	flag.Parse()
-
-	if *seed == "" || *target == "" {
-		fmt.Fprintln(os.Stderr, "--seed and --target are required")
-		os.Exit(1)
-	}
-
-	seedPath, err := filepath.Abs(*seed)
-	if err != nil {
+	if err := runFactory(*lineDir, *checkLine, *seed, *target, *maxAttempts); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
 
-	if _, err := os.Stat(seedPath); err != nil {
-		fmt.Fprintln(os.Stderr, "there is no seed:", err)
-		os.Exit(1)
+func runFactory(lineDir string, checkOnly bool, seed, target string, maxAttempts int) error {
+	if !checkOnly && (seed == "" || target == "") {
+		return fmt.Errorf("--seed and --target are required")
 	}
-
-	machines := map[string]machine{}
-	for _, name := range []string{"planner", "doer", "validator"} {
-		m, err := loadMachine(*machinesDir, name)
+	if !checkOnly {
+		var err error
+		seed, err = filepath.Abs(seed)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
+		}
+		if _, err := os.Stat(seed); err != nil {
+			return fmt.Errorf("there is no seed: %w", err)
+		}
+	}
+	line, err := readLine(lineDir)
+	if err != nil {
+		return err
+	}
+	if checkOnly {
+		fmt.Println("assembly line accepted")
+		return nil
+	}
+	machines := map[string]machine{}
+	for _, name := range line.nodes {
+		if name == "start" || name == "finish" {
+			continue
+		}
+		m, err := loadMachine(filepath.Join(lineDir, "machines"), name)
+		if err != nil {
+			return err
 		}
 		machines[name] = m
 	}
-
-	if err := os.MkdirAll(*target, 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		return err
 	}
-
-	check := exec.Command(
-		"git", "-C", *target, "rev-parse", "--show-toplevel",
-	)
+	check := exec.Command("git", "-C", target, "rev-parse", "--show-toplevel")
 	if err := check.Run(); err != nil {
-		init := exec.Command("git", "-C", *target, "init")
-		init.Stdout = os.Stdout
-		init.Stderr = os.Stderr
-		if err := init.Run(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+		if _, err := gitOutput(target, "init"); err != nil {
+			return err
 		}
 	}
-
-	prompt := fmt.Sprintf(
-		"Seed: %s\nPlan: .factory/plan.md\n"+
-			"Result: a single-line JSON object with complete (a boolean).",
-		seedPath,
-	)
-
-	for {
-		_, planErr := os.Stat(
-			filepath.Join(*target, ".factory", "plan.md"),
+	current, err := line.next("start", nil)
+	if err != nil {
+		return err
+	}
+	visits := map[string]int{}
+	var findings []string
+	for current != "finish" {
+		if current == line.planner {
+			if len(visits) != 0 {
+				if err := commitChanges(target, ".", "Factory task"); err != nil {
+					return err
+				}
+			}
+			clear(visits)
+			findings = nil
+		} else {
+			if visits[current] >= maxAttempts {
+				return fmt.Errorf("task hit its attempt limit (%d): %v", maxAttempts, findings)
+			}
+			visits[current]++
+		}
+		if _, err := gitOutput(target, "add", "--", "."); err != nil {
+			return err
+		}
+		work, err := gitOutput(target, "diff", "--cached", "--", ".")
+		if err != nil {
+			return err
+		}
+		fields, _ := json.Marshal(line.fields(current))
+		feedback, _ := json.Marshal(findings)
+		prompt := fmt.Sprintf(
+			"Seed: %s\nPlan: .factory/plan.md\nCurrent task's work:\n%s\n"+
+				"Validator findings: %s\n"+
+				"Result: a single-line JSON object with these boolean fields: %s, "+
+				"and findings (an array of strings, if any).",
+			seed, work, feedback, fields,
 		)
-		payload, err := runMachine(machines["planner"], *target, prompt)
+		payload, err := runMachine(machines[current], target, prompt)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return fmt.Errorf("could not run %s or read its result: %w", current, err)
 		}
-
-		var result struct {
-			Complete *bool `json:"complete"`
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(payload, &result); err != nil || result == nil {
+			return fmt.Errorf("could not read %s's result: expected a JSON object", current)
 		}
-
-		if err := json.Unmarshal(payload, &result); err != nil ||
-			result.Complete == nil {
-			fmt.Fprintln(os.Stderr, "could not read the agent's result")
-			os.Exit(1)
-		}
-
-		if planErr == nil && !*result.Complete {
-			doerPrompt := fmt.Sprintf(
-				"Seed: %s\nPlan: .factory/plan.md\n"+
-					"Result: a single-line JSON object describing the work.",
-				seedPath,
-			)
-
-			for attempt := 1; ; attempt++ {
-				if _, err := runMachine(machines["doer"], *target, doerPrompt); err != nil {
-					fmt.Fprintln(os.Stderr, "could not run the doer:", err)
-					os.Exit(1)
-				}
-
-				if output, err := exec.Command("git", "-C", *target, "add", "--", ".").CombinedOutput(); err != nil {
-					fmt.Fprintln(os.Stderr, string(output), err)
-					os.Exit(1)
-				}
-				work, err := exec.Command("git", "-C", *target, "diff", "--cached", "--", ".").Output()
-				if err != nil {
-					fmt.Fprintln(os.Stderr, err)
-					os.Exit(1)
-				}
-				validatorPrompt := fmt.Sprintf(
-					"Seed: %s\nPlan: .factory/plan.md\n"+
-						"Result: a single-line JSON object with satisfied (a boolean) and findings (an array of strings).\n"+
-						"Current task's work:\n%s",
-					seedPath, work,
-				)
-				verdict, err := runMachine(machines["validator"], *target, validatorPrompt)
-				if err != nil {
-					fmt.Fprintln(os.Stderr, "could not run the validator:", err)
-					os.Exit(1)
-				}
-				var validation struct {
-					Satisfied *bool    `json:"satisfied"`
-					Findings  []string `json:"findings"`
-				}
-				if err := json.Unmarshal(verdict, &validation); err != nil || validation.Satisfied == nil {
-					fmt.Fprintln(os.Stderr, "could not read the validator's result")
-					os.Exit(1)
-				}
-				if *validation.Satisfied {
-					break
-				}
-				if attempt >= *maxAttempts {
-					fmt.Fprintln(os.Stderr, "attempt limit reached; validator is not satisfied:", validation.Findings)
-					os.Exit(1)
-				}
-				findings, _ := json.Marshal(validation.Findings)
-				doerPrompt += "\nValidator findings: " + string(findings)
-			}
-		}
-
-		changes, err := exec.Command(
-			"git", "-C", *target, "status", "--porcelain", "--", ".",
-		).Output()
+		next, err := line.next(current, result)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
 		}
-
-		if len(changes) > 0 {
-			for _, args := range [][]string{
-				{"-C", *target, "add", "--", "."},
-				{"-C", *target, "commit", "--only",
-					"-m", "Factory pass", "--", "."},
-			} {
-				git := exec.Command("git", args...)
-				git.Stdout = os.Stdout
-				git.Stderr = os.Stderr
-				if err := git.Run(); err != nil {
-					fmt.Fprintln(os.Stderr, err)
-					os.Exit(1)
-				}
+		if value, ok := result["findings"]; ok {
+			if err := json.Unmarshal(value, &findings); err != nil {
+				return fmt.Errorf("could not read %s's findings: %w", current, err)
 			}
 		}
-
-		if planErr == nil && !*result.Complete {
-			payload, err := runMachine(machines["planner"], *target, prompt)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			result.Complete = nil
-			if err := json.Unmarshal(payload, &result); err != nil || result.Complete == nil {
-				fmt.Fprintln(os.Stderr, "could not read the planner's result")
-				os.Exit(1)
-			}
-
-			changes, err := exec.Command(
-				"git", "-C", *target, "status", "--porcelain", "--", ".factory/plan.md",
-			).Output()
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			if len(changes) > 0 {
-				for _, args := range [][]string{
-					{"-C", *target, "add", "--", ".factory/plan.md"},
-					{"-C", *target, "commit", "--only",
-						"-m", "Record completed task", "--", ".factory/plan.md"},
-				} {
-					git := exec.Command("git", args...)
-					git.Stdout = os.Stdout
-					git.Stderr = os.Stderr
-					if err := git.Run(); err != nil {
-						fmt.Fprintln(os.Stderr, err)
-						os.Exit(1)
-					}
-				}
+		if current == line.planner {
+			if err := commitChanges(target, ".factory/plan.md", "Record plan"); err != nil {
+				return err
 			}
 		}
-
-		if !*all {
-			return
-		}
-		if *result.Complete {
-			fmt.Println("factory stopped")
-			return
-		}
+		current = next
 	}
+	fmt.Println("factory stopped")
+	return nil
+}
+
+func gitOutput(target string, args ...string) ([]byte, error) {
+	output, err := exec.Command("git", append([]string{"-C", target}, args...)...).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git %v: %w: %s", args, err, output)
+	}
+	return output, nil
+}
+
+func commitChanges(target, path, message string) error {
+	changes, err := gitOutput(target, "status", "--porcelain", "--", path)
+	if err != nil || len(changes) == 0 {
+		return err
+	}
+	if _, err := gitOutput(target, "add", "--", path); err != nil {
+		return err
+	}
+	output, err := gitOutput(target, "commit", "--only", "-m", message, "--", path)
+	fmt.Print(string(output))
+	return err
 }
 
 type machine struct {

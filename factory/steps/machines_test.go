@@ -32,11 +32,24 @@ func (s *scenario) machinePrompt(role string) (string, error) {
 	if err := s.success(); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(s.roleExecutable(role) + "." + role + ".args")
+	return s.recordedPrompts(role)
+}
+
+func (s *scenario) recordedPrompts(role string) (string, error) {
+	path := s.roleExecutable(role) + "." + role
+	data, err := os.ReadFile(path + ".calls")
 	if err != nil {
-		return "", fmt.Errorf("no %s prompt recorded: %w", role, err)
+		return "", fmt.Errorf("no %s calls recorded: %w", role, err)
 	}
-	return string(data), nil
+	var prompts []string
+	for i := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		data, err := os.ReadFile(fmt.Sprintf("%s.args.%d", path, i+1))
+		if err != nil {
+			return "", err
+		}
+		prompts = append(prompts, string(data))
+	}
+	return strings.Join(prompts, "\n"), nil
 }
 
 func (s *scenario) promptContains(role, text string) error {
@@ -108,23 +121,6 @@ func (s *scenario) untestableAttempt() error {
 		return fmt.Errorf("this scenario requires real machines")
 	}
 	if err := s.installRealHarness(true); err != nil {
-		return err
-	}
-	if _, err := os.Stat(s.planPath()); os.IsNotExist(err) {
-		if err := s.run(false, false); err != nil {
-			return err
-		}
-		if err := s.success(); err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	plan, err := os.ReadFile(s.planPath())
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(s.root, "bin", "plan.before"), plan, 0o644); err != nil {
 		return err
 	}
 	if err := s.run(false, false); err != nil {

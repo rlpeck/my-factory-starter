@@ -2,6 +2,7 @@
 set -eu
 harness="$FACTORY_TEST_HARNESS"
 prompt="$*"
+printf '%s\n' "$role" >> "$(dirname -- "$harness")/sequence.calls"
 printf '%s\n' "$PWD" >> "$harness.$role.calls"
 printf '%s\n' "$@" > "$harness.$role.args"
 count=$(wc -l < "$harness.$role.calls")

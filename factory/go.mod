@@ -2,7 +2,10 @@ module my-factory
 
 go 1.27.4
 
-require github.com/cucumber/godog v0.16.0
+require (
+	github.com/cucumber/godog v0.16.0
+	go.awalterschulze.org/gographviz v0.3.0
+)
 
 require (
 	github.com/cucumber/gherkin/go/v42 v42.0.0 // indirect

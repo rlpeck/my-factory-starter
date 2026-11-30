@@ -142,7 +142,7 @@ func (s *scenario) preparePlan(done int) error {
 	return err
 }
 
-func (s *scenario) run(all, absolute bool) error {
+func (s *scenario) run(checkLine, absolute bool) error {
 	var err error
 	s.beforeRootHead, err = s.git(s.root, "rev-parse", "HEAD")
 	if err != nil {
@@ -177,8 +177,8 @@ func (s *scenario) run(all, absolute bool) error {
 	if s.maxAttempts > 0 {
 		args = append(args, "--max-attempts", fmt.Sprint(s.maxAttempts))
 	}
-	if all {
-		args = append(args, "--all")
+	if checkLine {
+		args = append(args, "--check-line")
 	}
 	if s.protected != "" {
 		// All Given steps, including machine setup, precede the run being checked.

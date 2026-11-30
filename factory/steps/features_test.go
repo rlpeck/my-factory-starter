@@ -30,6 +30,7 @@ func TestFeatures(t *testing.T) {
 
 func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	s := &scenario{t: t, snapshots: map[string]string{}}
+	registerLineSteps(sc, s)
 
 	sc.Step(`^a copy of the factory$`, s.copyFactory)
 	sc.Step(`^a new target$`, func() error {
@@ -111,12 +112,11 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	})
 	sc.Step(`^the factory has staged and unstaged changes$`, s.prepareUnrelatedChanges)
 
-	sc.Step(`^the factory runs one pass$`, func() error { return s.run(false, false) })
-	sc.Step(`^the factory runs to completion$`, func() error { return s.run(true, false) })
+	sc.Step(`^the factory runs$`, func() error { return s.run(false, false) })
 	sc.Step(`^the factory builds the target "([^"]*)" to completion$`, func(name string) error {
 		s.target = filepath.Join(s.root, name)
 		s.targetArg = name
-		if err := s.run(true, false); err != nil {
+		if err := s.run(false, false); err != nil {
 			return err
 		}
 		if err := s.success(); err != nil {
@@ -132,7 +132,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return nil
 	})
 	sc.Step(`^the factory builds the same target using its absolute path$`, func() error {
-		if err := s.run(true, true); err != nil {
+		if err := s.run(false, true); err != nil {
 			return err
 		}
 		return s.success()
@@ -143,7 +143,11 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		if err := s.success(); err != nil {
 			return err
 		}
-		return s.checkMachineCalls("doer", 1)
+		data, err := os.ReadFile(s.roleExecutable("doer") + ".doer.calls")
+		if err != nil || strings.TrimSpace(string(data)) == "" {
+			return fmt.Errorf("no calls to the doer's chosen harness: %v", err)
+		}
+		return nil
 	})
 	sc.Step(`^pi has not been called$`, func() error { return absent(filepath.Join(s.root, "bin", "pi.calls")) })
 	sc.Step(`^no agent has been called$`, func() error {
@@ -157,6 +161,13 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	sc.Step(`^the doer has been called once$`, func() error { return s.checkMachineCalls("doer", 1) })
 	sc.Step(`^the doer has been called twice$`, func() error { return s.checkMachineCalls("doer", 2) })
 	sc.Step(`^the doer has been called three times$`, func() error { return s.checkMachineCalls("doer", 3) })
+	sc.Step(`^the doer has been called four times$`, func() error { return s.checkMachineCalls("doer", 4) })
+	sc.Step(`^the validator has not been called$`, func() error {
+		if err := s.success(); err != nil {
+			return err
+		}
+		return s.checkMachineCalls("validator", 0)
+	})
 	sc.Step(`^the doer has not been called$`, func() error {
 		if err := s.success(); err != nil {
 			return err
@@ -177,10 +188,10 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		}
 		return nil
 	})
-	sc.Step(`^the factory allows at most three attempts per pass$`, func() { s.maxAttempts = 3 })
+	sc.Step(`^the factory allows at most three attempts at a task$`, func() { s.maxAttempts = 3 })
 	sc.Step(`^the validator is never satisfied$`, func() { s.validatorMode = "never" })
 	sc.Step(`^the validator is not satisfied the first time$`, func() { s.validatorMode = "first" })
-	sc.Step(`^it reports that the pass hit its limit$`, func() error {
+	sc.Step(`^it reports that a task hit its limit$`, func() error {
 		text := strings.ToLower(string(s.output))
 		if s.runErr == nil || !(strings.Contains(text, "limit") || strings.Contains(text, "attempt")) {
 			return fmt.Errorf("expected an attempt-limit failure; got %v: %s", s.runErr, s.output)
@@ -190,7 +201,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	sc.Step(`^the validator's lens is (.+)$`, s.setLens)
 	sc.Step(`^the validator was given "([^"]*)"$`, func(text string) error { return s.promptContains("validator", text) })
 	sc.Step(`^the doer was given the validator's findings$`, func() error {
-		if err := s.checkMachineCalls("doer", 2); err != nil {
+		if err := s.checkMachineCalls("doer", 4); err != nil {
 			return err
 		}
 		return s.promptContains("doer", testFinding)
@@ -279,6 +290,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	})
 	sc.Step(`^there are no new work commits$`, func() error { return s.checkWorkCount(0) })
 	sc.Step(`^there is one new work commit$`, func() error { return s.checkWorkCount(1) })
+	sc.Step(`^there are two new work commits$`, func() error { return s.checkWorkCount(2) })
 	sc.Step(`^there are three new work commits$`, func() error { return s.checkWorkCount(3) })
 	sc.Step(`^it contains the work for the first task$`, func() error { return s.lastWorkContains("alpha.txt") })
 	sc.Step(`^it contains the work for the second task$`, func() error { return s.lastWorkContains("beta.txt") })
@@ -388,12 +400,14 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 			!(strings.Contains(prompt, s.planPath()) || strings.Contains(prompt, ".factory/plan.md")) {
 			return fmt.Errorf("agent arguments did not identify the resolved seed and target plan: %s", prompt)
 		}
-		calls, err := os.ReadFile(s.agentExecutable() + ".doer.calls")
+		calls, err := os.ReadFile(s.roleExecutable("doer") + ".doer.calls")
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(string(calls)) != s.target {
-			return fmt.Errorf("agent ran outside the target: %s", calls)
+		for _, cwd := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
+			if cwd != s.target {
+				return fmt.Errorf("agent ran outside the target: %s", calls)
+			}
 		}
 		return nil
 	})
@@ -404,9 +418,15 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return s.promptContains("planner", field)
 	})
 	sc.Step(`^the validator was asked for a result with the fields "([^"]*)" and "([^"]*)"$`, func(first, second string) error {
+		// This assertion concerns the request, even if the fixed double's
+		// response lacks a newly requested field and routing subsequently fails.
+		prompt, err := s.recordedPrompts("validator")
+		if err != nil {
+			return err
+		}
 		for _, field := range []string{"JSON", first, second} {
-			if err := s.promptContains("validator", field); err != nil {
-				return err
+			if !strings.Contains(prompt, field) {
+				return fmt.Errorf("validator request is missing field %q: %s", field, prompt)
 			}
 		}
 		return nil

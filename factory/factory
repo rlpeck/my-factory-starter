@@ -3,4 +3,7 @@ set -euo pipefail
 
 source_path=$(readlink -f -- "${BASH_SOURCE[0]}")
 factory_dir=$(dirname -- "$source_path")
-exec go run "$factory_dir/cmd/factory/main.go" --machines "$factory_dir/machines" "$@"
+build_dir=$(mktemp -d)
+trap 'rm -rf -- "$build_dir"' EXIT
+go -C "$factory_dir" build -o "$build_dir/factory" ./cmd/factory
+"$build_dir/factory" --line "$factory_dir/assembly-lines/careful" "$@"

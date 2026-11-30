@@ -28,15 +28,15 @@ the repository root:
 
 ```sh
 for machine in planner doer validator; do
-  install -m 600 ~/.pi/agent/auth.json "factory/machines/$machine/auth.json"
-  git check-ignore "factory/machines/$machine/auth.json"
+  install -m 600 ~/.pi/agent/auth.json "factory/assembly-lines/careful/machines/$machine/auth.json"
+  git check-ignore "factory/assembly-lines/careful/machines/$machine/auth.json"
 done
 ```
 
 Each folder's allowlist `.gitignore` excludes logins, sessions, logs, and
 caches. Never add a login with `git add -f`. A refreshed copied login can
 expire independently; copy it again if the harness cannot sign in.
-The factory checks all three machines for a login or configured key before
+The factory checks every machine named by the line for a login or configured key before
 calling any machine. Login contents remain opaque to the factory.
 
 ## Harness isolation
@@ -55,7 +55,7 @@ machine instructions. The target remains the working directory.
 Codex's project-instruction limit is described in its
 [official configuration reference](https://developers.openai.com/codex/config-reference/).
 
-The public launcher resolves these folders from its own location, even
-when called from elsewhere. `--machines <folder>` can select an alternate
-set of machine folders. The old run-wide `--harness` and `--lens` flags have
-been replaced by per-machine configuration and instructions.
+The public launcher resolves the line from its own location, even when
+called from elsewhere. `--line <folder>` selects its graph and machine
+folders together. Edit the DOT graph to change the route, and edit each
+machine's configuration and instructions to change what it does.
