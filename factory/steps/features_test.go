@@ -41,17 +41,20 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		s.seed = "seed.md"
 		return s.writeSeed("Build a colorful terminal game of Tetris. Start it with npm start. Keep the display within 24 rows.\n")
 	})
-	sc.Step(`^the agent plans the tasks alpha and beta, and does one task a pass$`, s.installAgent)
+	sc.Step(`^the planner plans the tasks alpha and beta$`, s.installAgent)
+	sc.Step(`^the doer does the next task in the plan$`, func() { s.doerEnabled = true })
+	sc.Step(`^the validator is always satisfied$`, func() { s.validatorMode = "always" })
 	sc.Step(`^no harness is chosen$`, func() { s.harness = "" })
-	sc.Step(`^the agent cannot be run$`, func() { s.harness = filepath.Join(s.root, "missing-agent") })
+	sc.Step(`^the doer cannot be run$`, func() { s.doerUnavailable = true })
 	sc.Step(`^no plan$`, func() error { return os.RemoveAll(s.planPath()) })
 	sc.Step(`^a plan with three tasks, none of them done$`, func() error { return s.preparePlan(0) })
 	sc.Step(`^a plan whose first task is done$`, func() error { return s.preparePlan(1) })
 	sc.Step(`^a plan in which every task is done$`, func() error { return s.preparePlan(3) })
-	sc.Step(`^the agent writes a file called SENTINEL$`, func() { s.sentinel = true })
-	sc.Step(`^the agent keeps its plan in prose$`, func() { s.prosePlan = true })
-	sc.Step(`^the agent answers in prose, with no result$`, func() { s.badResult = true })
-	sc.Step(`^the agent says "([^"]*)" before its result$`, func(text string) { s.chatter = text })
+	sc.Step(`^the doer writes a file called SENTINEL$`, func() { s.sentinel = true })
+	sc.Step(`^the planner keeps its plan in prose$`, func() { s.prosePlan = true })
+	sc.Step(`^the doer keeps its plan in prose$`, func() { s.prosePlan = true })
+	sc.Step(`^the validator answers in prose, with no result$`, func() { s.badResult = true })
+	sc.Step(`^the validator says "([^"]*)" before its result$`, func(text string) { s.chatter = text })
 	sc.Step(`^no seed is chosen$`, func() { s.seed = "" })
 	sc.Step(`^the seed has been deleted$`, func() error { return os.Remove(filepath.Join(s.root, s.seed)) })
 	sc.Step(`^no target is chosen$`, func() { s.targetArg = "" })
@@ -96,7 +99,12 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	})
 
 	sc.Step(`^pi has been called$`, func() error { return s.wasCalled(filepath.Join(s.root, "bin", "pi")) })
-	sc.Step(`^the chosen agent has been called$`, func() error { return s.wasCalled(s.harness) })
+	sc.Step(`^the doer's chosen harness has been called$`, func() error {
+		if err := s.success(); err != nil {
+			return err
+		}
+		return s.checkMachineCalls("doer", 1)
+	})
 	sc.Step(`^pi has not been called$`, func() error { return absent(filepath.Join(s.root, "bin", "pi.calls")) })
 	sc.Step(`^no agent has been called$`, func() error {
 		for _, name := range []string{"pi", "test-agent"} {
@@ -106,29 +114,60 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		}
 		return nil
 	})
-	sc.Step(`^the agent has been called once$`, func() error {
+	sc.Step(`^the doer has been called once$`, func() error { return s.checkMachineCalls("doer", 1) })
+	sc.Step(`^the doer has been called twice$`, func() error { return s.checkMachineCalls("doer", 2) })
+	sc.Step(`^the doer has been called three times$`, func() error { return s.checkMachineCalls("doer", 3) })
+	sc.Step(`^the doer has not been called$`, func() error {
 		if err := s.success(); err != nil {
 			return err
 		}
-		data, err := os.ReadFile(s.agentExecutable() + ".calls")
+		return s.checkMachineCalls("doer", 0)
+	})
+	sc.Step(`^it reports that it could not run the doer$`, func() error {
+		if s.runErr == nil || !strings.Contains(string(s.output), "missing-doer") {
+			return fmt.Errorf("expected a doer launch error; got %v: %s", s.runErr, s.output)
+		}
+		return nil
+	})
+	sc.Step(`^it reports that it could not read the validator's result$`, func() error {
+		text := strings.ToLower(string(s.output))
+		if s.runErr == nil || !strings.Contains(text, "validator") ||
+			!(strings.Contains(text, "result") || strings.Contains(text, "json")) {
+			return fmt.Errorf("expected an unreadable validator result; got %v: %s", s.runErr, s.output)
+		}
+		return nil
+	})
+	sc.Step(`^the factory allows at most three attempts per pass$`, func() { s.maxAttempts = 3 })
+	sc.Step(`^the validator is never satisfied$`, func() { s.validatorMode = "never" })
+	sc.Step(`^the validator is not satisfied the first time$`, func() { s.validatorMode = "first" })
+	sc.Step(`^it reports that the pass hit its limit$`, func() error {
+		text := strings.ToLower(string(s.output))
+		if s.runErr == nil || !(strings.Contains(text, "limit") || strings.Contains(text, "attempt")) {
+			return fmt.Errorf("expected an attempt-limit failure; got %v: %s", s.runErr, s.output)
+		}
+		return nil
+	})
+	sc.Step(`^the validator's lens is (.+)$`, func(lens string) { s.lens = lens })
+	sc.Step(`^the validator was given "([^"]*)"$`, func(text string) error { return s.promptContains("validator", text) })
+	sc.Step(`^the doer was given the validator's findings$`, func() error {
+		if err := s.checkMachineCalls("doer", 2); err != nil {
+			return err
+		}
+		return s.promptContains("doer", testFinding)
+	})
+	sc.Step(`^the validator was given the work for the second task$`, func() error {
+		if err := s.promptContains("validator", "beta.txt"); err != nil {
+			return err
+		}
+		return s.promptContains("validator", "Implemented beta")
+	})
+	sc.Step(`^it was not given the work for the first task$`, func() error {
+		prompt, err := s.machinePrompt("validator")
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(string(data)) == "" || len(strings.Split(strings.TrimSpace(string(data)), "\n")) != 1 {
-			return fmt.Errorf("expected one agent call, got %q", data)
-		}
-		return nil
-	})
-	sc.Step(`^it reports that it could not run the agent$`, func() error {
-		if s.runErr == nil || !strings.Contains(string(s.output), s.harness) {
-			return fmt.Errorf("expected a launch error naming %s; got %v: %s", s.harness, s.runErr, s.output)
-		}
-		return nil
-	})
-	sc.Step(`^it reports that it could not read the agent's result$`, func() error {
-		text := strings.ToLower(string(s.output))
-		if s.runErr == nil || !(strings.Contains(text, "result") || strings.Contains(text, "json")) {
-			return fmt.Errorf("expected an unreadable-result error; got %v: %s", s.runErr, s.output)
+		if strings.Contains(prompt, "alpha.txt") || strings.Contains(prompt, "Implemented alpha") {
+			return fmt.Errorf("validator was given previously committed work: %s", prompt)
 		}
 		return nil
 	})
@@ -299,7 +338,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return nil
 	})
 
-	sc.Step(`^the agent was pointed at the plan and at the seed$`, func() error {
+	sc.Step(`^the doer was pointed at the plan and at the seed$`, func() error {
 		prompt, err := s.agentPrompt()
 		if err != nil {
 			return err
@@ -309,7 +348,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 			!(strings.Contains(prompt, s.planPath()) || strings.Contains(prompt, ".factory/plan.md")) {
 			return fmt.Errorf("agent arguments did not identify the resolved seed and target plan: %s", prompt)
 		}
-		calls, err := os.ReadFile(s.agentExecutable() + ".calls")
+		calls, err := os.ReadFile(s.agentExecutable() + ".doer.calls")
 		if err != nil {
 			return err
 		}
@@ -318,19 +357,33 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		}
 		return nil
 	})
-	sc.Step(`^the agent was asked for a result with the field "([^"]*)"$`, func(field string) error {
-		prompt, err := s.agentPrompt()
-		if err != nil {
+	sc.Step(`^the planner was asked for a result with the field "([^"]*)"$`, func(field string) error {
+		if err := s.promptContains("planner", "JSON"); err != nil {
 			return err
 		}
-		if !strings.Contains(strings.ToLower(prompt), "json") || !strings.Contains(prompt, field) {
-			return fmt.Errorf("agent was not asked for JSON with field %q: %s", field, prompt)
+		return s.promptContains("planner", field)
+	})
+	sc.Step(`^the validator was asked for a result with the fields "([^"]*)" and "([^"]*)"$`, func(first, second string) error {
+		for _, field := range []string{"JSON", first, second} {
+			if err := s.promptContains("validator", field); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 
 	// These definitions run only when @real-agent is deliberately selected.
-	sc.Step(`^the agent is pi$`, func() { s.realAgent = true; s.harness = "" })
+	sc.Step(`^every machine runs pi$`, func() error { s.realAgent = true; return s.installRealHarness(false) })
+	sc.Step(`^the validator's findings are about (.+)$`, s.reviewFindings)
+	sc.Step(`^the doer's first attempt at a task is untestable$`, s.untestableAttempt)
+	sc.Step(`^the validator has changed neither the plan nor the work$`, s.checkValidatorReadOnly)
+	sc.Step(`^that task has a subtask for the finding$`, func() error {
+		return s.review("Read the first validator's findings in " + s.agentExecutable() + ".validator.response.1 and the target plan. The findings must be recorded as subtasks under the task being worked on, with addressed findings marked done.")
+	})
+	sc.Step(`^the plan has no new task$`, func() error {
+		return s.review("Compare the current plan with " + filepath.Join(s.root, "bin", "plan.before") + ". It must have the same top-level tasks; validator findings may add subtasks but no new top-level task.")
+	})
+
 	sc.Step(`^a seed describing Tetris on a board 8 columns wide, started with "([^"]*)"$`, func(command string) error {
 		return s.writeSeed(fmt.Sprintf("Build terminal Tetris with a board exactly 8 columns wide. Start it with %s. Keep the display within 24 rows.\n", command))
 	})

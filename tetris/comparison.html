@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tetris generations · validation comparison</title>
+  <style>
+    :root{color-scheme:light;--ink:#172738;--muted:#526477;--line:#d8e1e9;--paper:#fff;--accent:#006c67}
+    *{box-sizing:border-box}body{margin:0;background:#edf2f5;color:var(--ink);font:17px/1.65 system-ui,sans-serif}
+    main{max-width:1080px;margin:auto;padding:52px 24px 80px}h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.12;margin:12px 0 20px;letter-spacing:-.035em}
+    h2{font-size:1.4rem;margin:0 0 16px}h3{font-size:1.06rem;margin:0 0 8px}p{margin:0 0 16px}a{color:var(--accent)}
+    .eyebrow{font-size:.8rem;font-weight:750;letter-spacing:.13em;text-transform:uppercase;color:var(--accent)}
+    .intro{max-width:780px;color:var(--muted);font-size:1.15rem}.notice{background:#ddf1ed;border-left:5px solid #006c67;padding:20px 24px;margin:28px 0}
+    section{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:28px;margin:22px 0}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.metric{font-size:2.4rem;font-weight:750;line-height:1.1;margin:8px 0}
+    .muted,small{color:var(--muted)}code{font-size:.88em;background:#edf2f5;padding:2px 5px;border-radius:4px}pre{overflow:auto;background:#172738;color:#e8f5f2;padding:18px;border-radius:8px;font-size:.9rem}
+    pre code{background:none;padding:0;color:inherit}table{width:100%;border-collapse:collapse;font-size:.95rem}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:14px 10px}th{color:var(--muted)}
+    li{margin-bottom:10px}.tag{display:inline-block;font-size:.75rem;font-weight:700;padding:2px 9px;background:#ddf1ed;color:#085f50;border-radius:20px}
+    .table-wrap{overflow-x:auto}footer{color:var(--muted);font-size:.86rem}@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:28px 16px}section{padding:20px}th,td{min-width:150px}}
+    @media print{body{background:white}main{padding:0}section{break-inside:avoid}a{color:inherit}}
+  </style>
+</head>
+<body><main>
+  <div class="eyebrow">Homework 002 · completed build comparison · 30 November 2026</div>
+  <h1>What did validation change?</h1>
+  <p class="intro">Two terminal Tetris builds from the <a href="spec.md">same seed</a>. The new validator prompted concrete changes to rendering, game fixtures, state isolation, and terminal lifecycle tests. The factory has now completed the new generation.</p>
+  <p><a href="#accessibility">Bonus: compare the accessibility generation, focused on color-independent cues ↓</a></p>
+  <div class="notice"><strong>Validated, committed, and complete.</strong> The validator accepted the pending work, committed by the factory as <code>f1a5674</code>. The planner verified the deliverables at HEAD, marked all tasks complete, and the factory committed that plan as <code>ce5678a</code>. The target is clean.</div>
+
+  <section><h2>Checks at this snapshot</h2><div class="grid">
+    <div><h3><a href="tetris-001/">tetris-001</a> · previous generation</h3><div class="metric">8 / 8</div><p>Existing tests pass. Engine and renderer checks; no terminal-session test file.</p></div>
+    <div><h3><a href="tetris-002/">tetris-002</a> · validated generation</h3><div class="metric">23 / 23</div><p>Node tests pass. Gameplay, state isolation, movement and rotation guards, rendering, import behavior, terminal sessions, and cleanup fault injection.</p><p><span class="tag">PTY checks pass</span> Two Python tests cover keyboard quit and three signal subcases.</p></div>
+  </div><p class="muted">Both Node commands were run for this comparison; the new generation's final Node and PTY commands were independently rerun after completion. Test counts describe coverage structure, not an overall quality score. The factory's separate default acceptance suite also passes all 39 scenarios; optional real-agent feature examples were not run.</p></section>
+
+  <section><h2>The lens</h2>
+    <p>The build received the exact text from <a href="../factory/VALIDATION_LENS">factory/VALIDATION_LENS</a>:</p>
+    <blockquote>Ensure follows SOLID principles &amp; modern language conventions.<br>Code should be structured to be testable.</blockquote>
+    <p>The earlier pass used “modern go conventions.” The student changed that phrase to “modern language conventions” before this pass. Both games are JavaScript. The feedback concerned testability and separation of responsibilities; the changed wording is a comparison variable.</p>
+  </section>
+
+  <section><h2>Changes supported by recorded findings</h2>
+    <p>The <a href="tetris-002/.factory/plan.md">final plan</a> retains cleanup fault injection and automated CLI lifecycle findings as subtasks under the playable-game task. Earlier plan revisions recorded other findings, then were rewritten by the machines. The sequence below reflects the observed run responses and resulting code; not every earlier finding remains verbatim in the final plan.</p>
+    <div class="table-wrap"><table><thead><tr><th>Validator finding</th><th>Result in the new generation</th><th>Evidence</th></tr></thead><tbody>
+      <tr><td>Rendering reads real stdout dimensions and starts the CLI on import.</td><td><code>frame(game, {columns, rows})</code> accepts dimensions; a main-module guard prevents CLI startup on import.</td><td><a href="tetris-002/terminal.js">terminal.js</a>; <a href="tetris-002/terminal.test.js">import and frame tests</a></td></tr>
+      <tr><td>No repeatable gameplay or 24-row frame checks.</td><td>Added gameplay checks and frame checks for play/game over at 80, 23, and 22 columns, plus undersized terminals.</td><td><a href="tetris-002/game.test.js">game.test.js</a>; <a href="tetris-002/terminal.test.js">terminal.test.js</a></td></tr>
+      <tr><td>Tests mutate internal board/bag fields and call spawning directly.</td><td>Constructor accepts an explicit piece source and a validated board fixture. Board storage is private and visible-board snapshots are copies.</td><td><a href="tetris-002/game.js">Game constructor and visibleBoard()</a>; <a href="tetris-002/game.test.js">fixture tests</a></td></tr>
+      <tr><td>Terminal lifecycle is coupled to process globals and real timers.</td><td><code>startSession</code> accepts input, output, game, scheduling, cancellation, and a stop callback. Tests exercise keys, gravity, resize, quit, and cleanup.</td><td><a href="tetris-002/terminal.js">startSession()</a>; <a href="tetris-002/terminal.test.js">session tests</a></td></tr>
+      <tr><td>Writable active-piece state aliases shared shapes; public locking bypasses gameplay guards.</td><td>Mutable game state and locking are private; getters and detached snapshots expose observations. Added a state-isolation regression test.</td><td><a href="tetris-002/game.js">private game state</a>; <a href="tetris-002/game.test.js">state regression</a></td></tr>
+      <tr><td>Multi-cell movement can skip collisions.</td><td>Restricted movement to single-cell commands and added a regression check against jumping through settled blocks.</td><td><a href="tetris-002/game.js">move()</a>; <a href="tetris-002/game.test.js">movement regression</a></td></tr>
+      <tr><td>A startup exception can leave the terminal altered; cleanup exceptions mask the original error and prevent later restoration.</td><td>Teardown attempts each restoration step. Startup preserves its original error. Regression tests inject failures in cancellation, redraw, and listener removal.</td><td><a href="tetris-002/terminal.js">startup and cleanup()</a>; <a href="tetris-002/terminal.test.js">fault-injection tests</a></td></tr>
+      <tr><td>Fake-stream session tests do not exercise the real CLI lifecycle.</td><td>Added a repeatable POSIX PTY suite for a 24-row terminal, npm start, arrow input, redraw, keyboard quit, signal handling, and terminal restoration.</td><td><a href="tetris-002/test/cli_pty.py">test/cli_pty.py</a>; <code>npm run test:pty</code></td></tr>
+    </tbody></table></div>
+    <p class="muted">The previous generation already separated its engine and renderer and injected randomness. Validation did not introduce those ideas to this project. The evidence supports changes within this new run, not a claim that every difference from the old game was caused by validation.</p>
+  </section>
+
+  <section><h2>Why the final review accepted the work</h2>
+    <p>The validator returned <code>satisfied: true</code> after confirming that game rules, rendering, terminal sessions, and CLI startup were independently testable. It reported all 23 Node tests and the POSIX PTY cases passing. Independent reruns confirmed both suites.</p>
+    <p>The prior cleanup rejection now has regression coverage: a redraw failure combined with a throwing cancellation callback still attempts terminal restoration and retains the original startup error. Quit also attempts later cleanup after earlier restoration failures.</p>
+    <p>One non-blocking suggestion remains: declare the supported Node.js version in <code>package.json</code>. The validator accepted the work without requiring that change. PTY checks require a POSIX environment and Python 3.</p>
+  </section>
+
+  <section><h2>Other observed differences</h2><div class="table-wrap"><table><thead><tr><th>Aspect</th><th>tetris-001</th><th>tetris-002 snapshot</th></tr></thead><tbody>
+    <tr><td>Module layout</td><td>ES modules: engine, renderer, main</td><td>CommonJS: game and terminal</td></tr>
+    <tr><td>Gravity interval</td><td>600 ms</td><td>550 ms</td></tr>
+    <tr><td>Terminal size</td><td>Requires 57 × 24 to display the full frame</td><td>Supports 23 × 24 with compact controls; shows resize advice below that size</td></tr>
+    <tr><td>Controls</td><td>Arrows, Space, R restart, Q quit</td><td>Arrows, Space, Q/Escape/Ctrl-C quit; no restart control</td></tr>
+    <tr><td>Colors</td><td>Colored Unicode block glyphs</td><td>Colored background cells inside Unicode borders</td></tr>
+  </tbody></table></div><p class="muted">No recorded finding establishes that these choices were caused by validation. They may reflect ordinary variation between builds.</p></section>
+
+  <section><h2>Run and compare</h2><p>Use separate interactive terminals:</p>
+    <pre><code>npm --prefix tetris/tetris-001 start
+npm --prefix tetris/tetris-002 start</code></pre>
+    <p>Repeat the current automated checks:</p><pre><code>npm --prefix tetris/tetris-001 test
+npm --prefix tetris/tetris-002 test</code></pre>
+    <p>Run the new generation's real terminal integration checks:</p><pre><code>npm --prefix tetris/tetris-002 run test:pty</code></pre>
+    <p>All three new-generation parent tasks are complete. Play both versions before drawing conclusions about usability; automated checks do not establish which game feels better.</p>
+  </section>
+  <section><h2>Run history and limits</h2><p>The first real attempt committed before validation, then returned a multiline JSON response that the factory could not read. The prompts were corrected to prohibit machine commits and require single-line JSON. Commit <code>197cd74</code> was reverted by <code>6e27f8c</code>, preserving the failed attempt in history; the resumed build has made no new work commit.</p>
+    <p>The first resumed pass stopped on its third rejection with 16 passing tests. A second pass, using the updated lens, addressed state isolation, public locking, movement guards, and startup rollback; it stopped with 20 passing tests and the cleanup finding. Neither pass made a new work commit.</p>
+    <p>The third resumed pass added a rotation-path regression, fixed cleanup fault handling, and automated the CLI lifecycle check. Its third validation attempt was accepted. The factory committed the work in <code>f1a5674</code> and the completed plan in <code>ce5678a</code>, then stopped successfully. The old generation is unchanged.</p>
+  </section>
+  <section id="accessibility"><div class="eyebrow">Bonus round · colorblind accessibility</div>
+    <h2>Can you read the game without hue?</h2>
+    <p>The factory built <a href="tetris-002-accessibility/">tetris-002-accessibility</a> from the same seed with the same harness and model configuration. Only the fresh target and validator lens were changed in the command. The <a href="../factory/ACCESSIBILITY_LENS">recorded accessibility lens</a> asks for redundant cues for occupied cells, piece boundaries, active versus locked pieces, controls, score, and game over.</p>
+    <p><span class="tag">Validated and complete</span> Work committed as <code>657b56e</code>; completed plan committed as <code>dcaaaba</code>. All seven generated tests pass. An independent 48×24 PTY check passed monochrome startup, color toggling, Down-arrow input, quit, and terminal restoration. Both validated targets are clean, and <code>tetris-002</code> is unchanged.</p>
+
+    <div class="table-wrap"><table><thead><tr><th>Cue or tradeoff</th><th>Testability generation</th><th>Accessibility generation</th></tr></thead><tbody>
+      <tr><td>Occupied cells</td><td>Colored background behind spaces</td><td>Visible connected strokes; empty cells use dots</td></tr>
+      <tr><td>Falling versus locked</td><td>Same fill treatment</td><td>Thin strokes for falling pieces, thick strokes for locked pieces</td></tr>
+      <tr><td>Touching pieces of the same type</td><td>Filled cells can merge visually</td><td>Connections stop at each piece's identity; gaps preserve boundaries</td></tr>
+      <tr><td>Color control</td><td>No monochrome toggle</td><td><code>M</code> toggles monochrome; <code>NO_COLOR=1</code> starts without hue</td></tr>
+      <tr><td>Minimum terminal</td><td>23 × 24</td><td>48 × 24, with ambiguous Unicode glyphs set to single-column width</td></tr>
+      <tr><td>Focus of checks</td><td>23 Node tests and a POSIX PTY suite, including fault-injected cleanup</td><td>Seven Node tests including monochrome boundaries and display-column assertions; PTY smoke checks were performed but no PTY test file was added</td></tr>
+    </tbody></table></div>
+    <p>Test totals are not directly comparable measures of quality. This generation spends more terminal columns on redundant shape cues; the earlier generation retains more extensive lifecycle regression coverage.</p>
+  </section>
+
+  <section><h2>Actual renderer output with color removed</h2>
+    <p>Both scenes use a deterministic O-piece source, one hard drop, a locked piece at the bottom, and a new falling piece at the top. The left output has ANSI color removed; the right uses its built-in monochrome mode. This is a color-removal stress check, not a simulation of a particular color-vision condition.</p>
+    <div class="grid"><div><h3>tetris-002 · color removed</h3><pre aria-label="Earlier game frame with color codes removed">Score: 36
+┌────────────────────┐
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+│                    │
+└────────────────────┘
+←/→ Move · ↑ Rotate · ↓ Soft drop · Space Hard drop · Q Quit</pre></div>
+    <div><h3>Accessibility · monochrome</h3><pre aria-label="Accessibility game frame in monochrome">Score: 36  M: Color  Q: Quit
+┌──────────────────────────────┐
+│ ·  ·  ·  ·  ┌──┐  ·  ·  ·  · │
+│ ·  ·  ·  ·  └──┘  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ·  ·  ·  ·  ·  · │
+│ ·  ·  ·  ·  ┏━━┓  ·  ·  ·  · │
+│ ·  ·  ·  ·  ┗━━┛  ·  ·  ·  · │
+└──────────────────────────────┘
+←/→ Move ↑ Rotate ↓ Soft drop Space Hard drop</pre></div></div>
+    <p>The earlier board's occupied cells disappear when its background colors are removed. The new board keeps visible strokes, stroke-weight differences, and empty-cell dots. These frames were generated from the actual modules, rather than drawn for the report.</p>
+  </section>
+
+  <section><h2>Which changes came from the new findings?</h2>
+    <p>The <a href="tetris-002-accessibility/.factory/plan.md">accessibility plan</a> already requested monochrome cues and piece boundaries before the validator's first review. The initial implementation provided dots, thin/thick strokes, disconnected piece boundaries, and the M toggle. The validator confirmed those cues; the record does not establish that a validator rejection introduced them.</p>
+    <p>The first review rejected the claim that the 48×24 layout worked in all UTF-8 terminals: double-width ambiguous glyphs could wrap the frame. The retry documented the supported single-column policy and replaced code-point counts with <code>string-width</code> display-column assertions. Those documentation and test changes are directly traceable to the validator's finding, and remain recorded as completed subtasks.</p>
+    <p>The second review accepted the work. It confirmed monochrome distinctions, same-type touching boundaries, textual status, both color modes, the 24-row budget, and the documented width requirement. This supports improved color independence; user play remains useful for judging whether the stroke patterns are comfortable to read.</p>
+    <p>The lens wording also changed the review's focus: the earlier generation received state-isolation and lifecycle feedback, while this generation received display-width feedback. Other differences, such as module format and gravity timing, cannot be attributed to findings. Independent generations can vary even with the same seed and model settings.</p>
+  </section>
+
+  <section><h2>Try the bonus generation</h2>
+    <pre><code>npm --prefix tetris/tetris-002-accessibility start
+
+# Start directly in monochrome:
+NO_COLOR=1 npm --prefix tetris/tetris-002-accessibility start
+
+# Reproduce the automated checks:
+npm --prefix tetris/tetris-002-accessibility ci
+npm --prefix tetris/tetris-002-accessibility test</code></pre>
+    <p>Use a terminal at least 48 columns wide and 24 rows tall, with ambiguous-width Unicode characters configured as single-column. Press <strong>M</strong> to compare color and monochrome, arrows/Space to play, and <strong>Q</strong> to quit. The <a href="tetris-002-accessibility/README.md">README</a> documents the terminal setting and controls.</p>
+    <p>For the course submission, capture both validated generations and describe the redundant cues, the width-related finding, and the increased column requirement. Distinguish what was already in the first implementation from the change triggered by the validator.</p>
+  </section>
+  <footer>Local source comparison, observed validator responses, and independently rerun tests. Frames are generated renderer output; no user-play results are represented. For the course submission, capture both games, name the validator lens, and explain the differences supported by findings.</footer>
+</main></body></html>

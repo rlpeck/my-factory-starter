@@ -24,6 +24,9 @@ type scenario struct {
 	sentinel, prosePlan, badResult, realAgent bool
 	chatter, protected                        string
 	snapshots                                 map[string]string
+	doerEnabled, doerUnavailable              bool
+	validatorMode, lens                       string
+	maxAttempts                               int
 }
 
 type planTask struct {
@@ -64,15 +67,24 @@ func (s *scenario) writeSeed(text string) error {
 func (s *scenario) planPath() string { return filepath.Join(s.target, ".factory", "plan.md") }
 
 func (s *scenario) installAgent() error {
-	script, err := os.ReadFile("testdata/agent.sh")
-	if err != nil {
-		return err
-	}
 	dir := filepath.Join(s.root, "bin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	s.harness = filepath.Join(dir, "test-agent")
+	for _, name := range []string{"agent.sh", "common.sh", "planner.sh", "doer.sh", "validator.sh"} {
+		script, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), script, 0o755); err != nil {
+			return err
+		}
+	}
+	script, err := os.ReadFile(filepath.Join(dir, "agent.sh"))
+	if err != nil {
+		return err
+	}
 	for _, executable := range []string{s.harness, filepath.Join(dir, "pi")} {
 		if err := os.WriteFile(executable, script, 0o755); err != nil {
 			return err
@@ -145,6 +157,12 @@ func (s *scenario) run(all, absolute bool) error {
 	if s.harness != "" {
 		args = append(args, "--harness", s.harness)
 	}
+	if s.maxAttempts > 0 {
+		args = append(args, "--max-attempts", fmt.Sprint(s.maxAttempts))
+	}
+	if s.lens != "" {
+		args = append(args, "--lens", s.lens)
+	}
 	if all {
 		args = append(args, "--all")
 	}
@@ -162,7 +180,10 @@ func (s *scenario) run(all, absolute bool) error {
 	if !s.realAgent {
 		cmd.Env = append(cmd.Env, "PATH="+filepath.Join(s.root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 			fmt.Sprintf("FACTORY_TEST_SENTINEL=%t", s.sentinel), fmt.Sprintf("FACTORY_TEST_PROSE_PLAN=%t", s.prosePlan),
-			fmt.Sprintf("FACTORY_TEST_BAD_RESULT=%t", s.badResult), "FACTORY_TEST_CHATTER="+s.chatter)
+			fmt.Sprintf("FACTORY_TEST_BAD_RESULT=%t", s.badResult), "FACTORY_TEST_CHATTER="+s.chatter,
+			fmt.Sprintf("FACTORY_TEST_DOER_ENABLED=%t", s.doerEnabled),
+			fmt.Sprintf("FACTORY_TEST_DOER_UNAVAILABLE=%t", s.doerUnavailable),
+			"FACTORY_TEST_VALIDATOR_MODE="+s.validatorMode)
 	}
 	// Kill the entire test process group if a broken --all loop never exits.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -216,11 +237,7 @@ func (s *scenario) wasCalled(executable string) error {
 }
 
 func (s *scenario) agentPrompt() (string, error) {
-	if err := s.success(); err != nil {
-		return "", err
-	}
-	data, err := os.ReadFile(s.agentExecutable() + ".args")
-	return string(data), err
+	return s.machinePrompt("doer")
 }
 
 func (s *scenario) reportsMissing(what string) error {
@@ -248,6 +265,10 @@ func (s *scenario) readTasks() ([]planTask, error) {
 	if err := s.planExists(); err != nil {
 		return nil, err
 	}
+	return s.planTasks()
+}
+
+func (s *scenario) planTasks() ([]planTask, error) {
 	data, err := os.ReadFile(s.planPath())
 	if err != nil {
 		return nil, err
@@ -276,7 +297,18 @@ func (s *scenario) checkTask(index int, done bool) error {
 }
 
 func (s *scenario) checkAllTasks(done bool) error {
-	tasks, err := s.readTasks()
+	var tasks []planTask
+	var err error
+	if !done && s.validatorMode == "never" {
+		// A failed, exhausted pass must still leave all parent tasks open.
+		// Require the attempts so a failure before doing any work cannot pass.
+		if err := s.checkMachineCalls("doer", s.maxAttempts); err != nil {
+			return err
+		}
+		tasks, err = s.planTasks()
+	} else {
+		tasks, err = s.readTasks()
+	}
 	if err != nil {
 		return err
 	}

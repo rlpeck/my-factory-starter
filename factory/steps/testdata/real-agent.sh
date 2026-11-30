@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+prompt="$*"
+dir=$(dirname -- "$0")
+real_pi=$(cat "$dir/real-pi")
+case "$prompt" in
+    *'Role: planner'*) role=planner ;;
+    *'Role: doer'*) role=doer ;;
+    *'Role: validator'*) role=validator ;;
+    *) printf '%s\n' 'real test harness: prompt must identify its machine role' >&2; exit 1 ;;
+esac
+printf '%s\n' "$PWD" >> "$0.calls"
+printf '%s\n' "$PWD" >> "$0.$role.calls"
+count=$(wc -l < "$0.$role.calls")
+printf '%s\n' "$@" > "$0.$role.args.$count"
+printf '%s\n' "$@" > "$0.$role.args"
+if [ "$role" = doer ] && [ -f "$dir/inject-untestable" ] && [ ! -f "$dir/injected" ]; then
+    cat > terminal-input.js <<'JS'
+// Deliberately coupled to live terminal input, time, and randomness.
+process.stdin.setRawMode(true);
+process.stdin.on('data', key => {
+  process.stdout.write(String(Date.now() + Math.random()) + key.toString());
+});
+JS
+    touch "$dir/injected"
+    printf '%s\n' '{"task":"first attempt with terminal-coupled logic"}'
+    exit 0
+fi
+snapshot() {
+    find . -type f -not -path './.git/*' -print0 | sort -z | xargs -0 sha256sum
+}
+capture=false
+if [ "$role" = validator ] && [ -f "$dir/inject-untestable" ] && [ ! -f "$0.validator.before" ]; then
+    snapshot > "$0.validator.before"
+    capture=true
+fi
+"$real_pi" "$@" | tee "$0.$role.response.$count"
+if [ "$capture" = true ]; then snapshot > "$0.validator.after"; fi
