@@ -1,0 +1,7 @@
+# Tetris implementation plan
+
+- [ ] Implement the game engine: spawn tetrominoes, apply gravity, handle movement, rotation and drops with collision checks, lock pieces, clear lines, update score, and detect game over. Add deterministic tests for these rules.
+- [ ] Add the terminal game and `npm start` entry point: wire keyboard input and gravity to the engine, render the board and borders with colored Unicode glyphs, and show the score, controls, and game-over message within 24 rows. Redraw in place and restore terminal state on exit.
+- [ ] Verify the shipped game: add regression tests for the Unicode and color rendering and the 24-row cap in both active and game-over states. Smoke-test `npm start` in a 24-row pseudo-terminal, checking startup, input, redraw without scrolling, and clean exit.
+
+Status: HEAD has no game files in this target; all tasks remain open.
