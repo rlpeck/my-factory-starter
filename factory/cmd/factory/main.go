@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,32 +15,20 @@ import (
 )
 
 func main() {
-	lineDir := flag.String("line", "factory/assembly-lines/careful", "assembly line folder")
+	lineDir := flag.String("line", "", "assembly line name within the target")
+	runName := flag.String("run", "", "run name, unique within the target")
 	checkLine := flag.Bool("check-line", false, "validate the assembly line without running machines")
 	seed := flag.String("seed", "", "seed file")
 	target := flag.String("target", "", "target folder")
 	maxAttempts := flag.Int("max-attempts", 3, "maximum attempts per task")
 	flag.Parse()
-	if err := runFactory(*lineDir, *checkLine, *seed, *target, *maxAttempts); err != nil {
+	if err := runNamed(*runName, *lineDir, *checkLine, *seed, *target, *maxAttempts); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runFactory(lineDir string, checkOnly bool, seed, target string, maxAttempts int) error {
-	if !checkOnly && (seed == "" || target == "") {
-		return fmt.Errorf("--seed and --target are required")
-	}
-	if !checkOnly {
-		var err error
-		seed, err = filepath.Abs(seed)
-		if err != nil {
-			return err
-		}
-		if _, err := os.Stat(seed); err != nil {
-			return fmt.Errorf("there is no seed: %w", err)
-		}
-	}
+func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, maxAttempts int) (runErr error) {
 	line, err := readLine(lineDir)
 	if err != nil {
 		return err
@@ -68,6 +57,14 @@ func runFactory(lineDir string, checkOnly bool, seed, target string, maxAttempts
 			return err
 		}
 	}
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, commitChanges(target, runDir, "Record run")) }()
+	record, _ := json.MarshalIndent(runRecord{Seed: seed, Line: filepath.Base(lineDir)}, "", "  ")
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), append(record, '\n'), 0o644); err != nil {
+		return err
+	}
 	current, err := line.next("start", nil)
 	if err != nil {
 		return err
@@ -77,7 +74,7 @@ func runFactory(lineDir string, checkOnly bool, seed, target string, maxAttempts
 	for current != "finish" {
 		if current == line.planner {
 			if len(visits) != 0 {
-				if err := commitChanges(target, ".", "Factory task"); err != nil {
+				if err := commitWork(target); err != nil {
 					return err
 				}
 			}
@@ -89,21 +86,21 @@ func runFactory(lineDir string, checkOnly bool, seed, target string, maxAttempts
 			}
 			visits[current]++
 		}
-		if _, err := gitOutput(target, "add", "--", "."); err != nil {
+		if _, err := gitOutput(target, "add", "--", ".", ":(exclude).assembly-lines"); err != nil {
 			return err
 		}
-		work, err := gitOutput(target, "diff", "--cached", "--", ".")
+		work, err := gitOutput(target, "diff", "--cached", "--", ".", ":(exclude).assembly-lines")
 		if err != nil {
 			return err
 		}
 		fields, _ := json.Marshal(line.fields(current))
 		feedback, _ := json.Marshal(findings)
 		prompt := fmt.Sprintf(
-			"Seed: %s\nPlan: .factory/plan.md\nCurrent task's work:\n%s\n"+
+			"Seed: %s\nPlan: %s\nRun folder: %s\nCurrent task's work:\n%s\n"+
 				"Validator findings: %s\n"+
 				"Result: a single-line JSON object with these boolean fields: %s, "+
 				"and findings (an array of strings, if any).",
-			seed, work, feedback, fields,
+			seed, filepath.Join(runDir, "plan.md"), runDir, work, feedback, fields,
 		)
 		payload, err := runMachine(machines[current], target, prompt)
 		if err != nil {
@@ -123,7 +120,7 @@ func runFactory(lineDir string, checkOnly bool, seed, target string, maxAttempts
 			}
 		}
 		if current == line.planner {
-			if err := commitChanges(target, ".factory/plan.md", "Record plan"); err != nil {
+			if err := commitChanges(target, runDir, "Record run"); err != nil {
 				return err
 			}
 		}
@@ -142,14 +139,22 @@ func gitOutput(target string, args ...string) ([]byte, error) {
 }
 
 func commitChanges(target, path, message string) error {
-	changes, err := gitOutput(target, "status", "--porcelain", "--", path)
+	return commitPaths(target, message, []string{path})
+}
+
+func commitWork(target string) error {
+	return commitPaths(target, "Factory task", []string{".", ":(exclude).assembly-lines"})
+}
+
+func commitPaths(target, message string, paths []string) error {
+	changes, err := gitOutput(target, append([]string{"status", "--porcelain", "--"}, paths...)...)
 	if err != nil || len(changes) == 0 {
 		return err
 	}
-	if _, err := gitOutput(target, "add", "--", path); err != nil {
+	if _, err := gitOutput(target, append([]string{"add", "--"}, paths...)...); err != nil {
 		return err
 	}
-	output, err := gitOutput(target, "commit", "--only", "-m", message, "--", path)
+	output, err := gitOutput(target, append([]string{"commit", "--only", "-m", message, "--"}, paths...)...)
 	fmt.Print(string(output))
 	return err
 }

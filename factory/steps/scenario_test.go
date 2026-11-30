@@ -15,6 +15,10 @@ import (
 )
 
 type scenario struct {
+	taskPrefix, lastPromptRole                string
+	lineName, runName                         string
+	runs                                      map[string]*fixtureRun
+	onlyIdentity                              bool
 	t                                         *testing.T
 	root, target, targetArg, seed, harness    string
 	output                                    []byte
@@ -65,9 +69,6 @@ func (s *scenario) copyFactory() error {
 			return err
 		}
 	}
-	if err := s.prepareMachines(); err != nil {
-		return err
-	}
 	for _, args := range [][]string{
 		{"init", "--quiet"}, {"config", "user.name", "Factory tests"},
 		{"config", "user.email", "factory@example.test"}, {"add", "--", "factory"},
@@ -84,7 +85,16 @@ func (s *scenario) writeSeed(text string) error {
 	return os.WriteFile(filepath.Join(s.root, s.seed), []byte(text), 0o644)
 }
 
-func (s *scenario) planPath() string { return filepath.Join(s.target, ".factory", "plan.md") }
+func (s *scenario) runFolder() string {
+	return filepath.Join(s.target, ".assembly-lines", s.selectedLine(), "runs", s.runName)
+}
+func (s *scenario) planPath() string { return filepath.Join(s.runFolder(), "plan.md") }
+func (s *scenario) selectedLine() string {
+	if s.lineName == "" {
+		return "careful"
+	}
+	return s.lineName
+}
 
 func (s *scenario) installAgent() error {
 	dir := filepath.Join(s.root, "bin")
@@ -119,10 +129,15 @@ func (s *scenario) preparePlan(done int) error {
 	}
 	var plan strings.Builder
 	for i, task := range []string{"alpha", "beta", "gamma"} {
+		task = s.taskPrefix + task
 		mark := " "
 		if i < done {
 			mark = "x"
 			if err := os.WriteFile(filepath.Join(s.target, task+".txt"), []byte("Implemented "+task+"\n"), 0o644); err != nil {
+				return err
+			}
+		} else {
+			if err := os.Remove(filepath.Join(s.target, task+".txt")); err != nil && !os.IsNotExist(err) {
 				return err
 			}
 		}
@@ -164,7 +179,13 @@ func (s *scenario) run(checkLine, absolute bool) error {
 	s.beforeTargetHead, _ = s.git(dir, "rev-parse", "HEAD")
 
 	args := []string{}
-	if s.seed != "" {
+	if !s.onlyIdentity {
+		args = append(args, "--line", s.selectedLine())
+	}
+	if !checkLine {
+		args = append(args, "--run", s.runName)
+	}
+	if s.seed != "" && !s.onlyIdentity {
 		args = append(args, "--seed", s.seed)
 	}
 	if s.targetArg != "" {
@@ -401,7 +422,7 @@ func (s *scenario) productFiles(commit string) ([]string, error) {
 	var product []string
 	for _, name := range strings.Split(output, "\x00") {
 		name = strings.TrimPrefix(name, prefix)
-		if name != "" && name != ".factory/plan.md" {
+		if name != "" && !strings.HasPrefix(name, ".assembly-lines/") {
 			product = append(product, name)
 		}
 	}
@@ -409,8 +430,13 @@ func (s *scenario) productFiles(commit string) ([]string, error) {
 }
 
 func (s *scenario) checkWorkCount(want int) error {
-	if err := s.success(); err != nil {
-		return err
+	if !s.finished {
+		return fmt.Errorf("factory timed out: %s", s.output)
+	}
+	if want > 0 {
+		if err := s.success(); err != nil {
+			return err
+		}
 	}
 	work, err := s.workCommits()
 	if err != nil {
@@ -457,7 +483,7 @@ func (s *scenario) checkCommittedPlan() error {
 	if err != nil {
 		return err
 	}
-	committed, err := s.git(s.target, "show", "HEAD:"+s.repoPath(".factory/plan.md"))
+	committed, err := s.git(s.target, "show", "HEAD:"+s.repoPath(filepath.ToSlash(mustRelative(s.target, s.planPath()))))
 	if err != nil {
 		return err
 	}

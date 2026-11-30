@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 role=planner
 source "$(dirname -- "$0")/common.sh"
-mkdir -p .factory
+mkdir -p "$(dirname -- "$plan")"
 if [ ! -f "$plan" ]; then
     if [ "${FACTORY_TEST_PROSE_PLAN:-false}" = true ]; then
         printf '%s\n' 'First do alpha. Afterwards do beta.' > "$plan"

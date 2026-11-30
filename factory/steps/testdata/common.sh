@@ -11,7 +11,11 @@ if [ "$count" -gt 40 ]; then
     printf 'test harness: too many calls to %s\n' "$role" >&2
     exit 1
 fi
-plan=.factory/plan.md
+seed=$(printf '%s\n' "$@" | sed -n 's/^Seed: //p' | head -n 1)
+plan=$(printf '%s\n' "$prompt" | sed -n 's/^Plan: //p' | head -n 1)
+run_folder=$(printf '%s\n' "$prompt" | sed -n 's/^Run folder: //p' | head -n 1)
+[ -n "$plan" ] && [ -n "$run_folder" ]
+printf '%s invocation %s\n' "$role" "$count" >> "$run_folder/notes.log"
 finding='Extract core logic from terminal input.'
 
 result() {

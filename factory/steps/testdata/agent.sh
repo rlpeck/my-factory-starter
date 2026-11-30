@@ -8,7 +8,9 @@ printf '%s\n' "$PWD" >> "$0.calls"
 printf '%s\n' "$@" > "$0.args"
 role=$(basename -- "${PI_CODING_AGENT_DIR:-missing}")
 case "$role" in planner|doer|validator) ;; *) exit 1 ;; esac
-expected=$(cd "$dir/../factory/assembly-lines/careful/machines/$role" && pwd)
+runtime_plan=$(printf '%s\n' "$@" | sed -n 's/^Plan: //p' | head -n 1)
+line_dir=$(dirname -- "$(dirname -- "$(dirname -- "$runtime_plan")")")
+expected=$(cd "$line_dir/machines/$role" && pwd)
 [ "$PI_CODING_AGENT_DIR" = "$expected" ]
 no_context=false
 instructions=

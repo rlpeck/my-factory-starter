@@ -20,7 +20,7 @@ const defaultLine = `digraph assembly_line {
 `
 
 func (s *scenario) linePath() string {
-	return filepath.Join(s.root, "factory", "assembly-lines", "careful", "assembly-line.dot")
+	return filepath.Join(s.target, ".assembly-lines", s.selectedLine(), "assembly-line.dot")
 }
 
 func (s *scenario) writeLine(text string) error {

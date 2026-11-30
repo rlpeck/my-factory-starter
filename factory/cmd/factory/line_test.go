@@ -10,8 +10,8 @@ import (
 
 func TestRunLineWithRenamedMachinesAndFields(t *testing.T) {
 	root := t.TempDir()
-	lineDir := filepath.Join(root, "line with spaces")
 	target := filepath.Join(root, "output")
+	lineDir := filepath.Join(target, ".assembly-lines", "line with spaces")
 	write := func(path, text string, mode os.FileMode) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -27,12 +27,12 @@ set -eu
 case "$(basename "$PI_CODING_AGENT_DIR")" in
   coordinator)
     case "$*" in *'"ready"'*) ;; *) exit 1 ;; esac
-    mkdir -p .factory
+    plan=$(printf '%s\n' "$*" | sed -n 's/^Plan: //p')
     if git cat-file -e HEAD:generated.txt 2>/dev/null; then
-      printf '%s\n' 'The work is finished.' > .factory/plan.md
+      printf '%s\n' 'The work is finished.' > "$plan"
       echo '{"ready":true}'
     else
-      printf '%s\n' 'Make the product.' > .factory/plan.md
+      printf '%s\n' 'Make the product.' > "$plan"
       echo '{"ready":false}'
     fi
     ;;
@@ -57,6 +57,7 @@ esac
 		dir := filepath.Join(lineDir, "machines", name)
 		write(filepath.Join(dir, "AGENTS.md"), "Fixture machine", 0o644)
 		write(filepath.Join(dir, "auth.json"), "{}", 0o600)
+		write(filepath.Join(dir, ".gitignore"), "auth.json\n", 0o644)
 		config, _ := json.Marshal(machine{Harness: harness})
 		write(filepath.Join(dir, "machine.json"), string(config), 0o644)
 	}
@@ -76,7 +77,7 @@ esac
 	} {
 		t.Setenv(key, value)
 	}
-	if err := runFactory(lineDir, false, seed, target, 2); err != nil {
+	if err := runNamed("fixture", "line with spaces", false, seed, target, 2); err != nil {
 		t.Fatal(err)
 	}
 	product, err := gitOutput(target, "show", "HEAD:generated.txt")
@@ -87,8 +88,36 @@ esac
 	if err != nil || len(strings.Fields(string(commits))) != 1 {
 		t.Fatalf("expected one work commit after validation: %s (%v)", commits, err)
 	}
-	status, err := gitOutput(target, "status", "--porcelain")
+	status, err := gitOutput(target, "status", "--porcelain", "--", "generated.txt", ".assembly-lines/line with spaces/runs")
 	if err != nil || len(status) != 0 {
 		t.Fatalf("completed target is not clean: %s (%v)", status, err)
 	}
+	// A second invocation resolves the persisted settings from target and name.
+	if err := runNamed("fixture", "", false, "", target, 2); err != nil {
+		t.Fatal(err)
+	}
+	otherSeed := filepath.Join(root, "different-seed.md")
+	write(otherSeed, "Different product", 0o644)
+	if err := runNamed("fixture", "line with spaces", false, otherSeed, target, 2); err == nil || !strings.Contains(err.Error(), "already has a seed") {
+		t.Fatalf("expected immutable seed rejection, got %v", err)
+	}
+	if err := runNamed("fixture", "another line", false, seed, target, 2); err == nil || !strings.Contains(err.Error(), "already has a line") {
+		t.Fatalf("expected immutable line rejection, got %v", err)
+	}
+	// A duplicate run name must fail rather than silently choosing a line.
+	record, err := os.ReadFile(filepath.Join(lineDir, "runs", "fixture", "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var duplicate runRecord
+	if err := json.Unmarshal(record, &duplicate); err != nil {
+		t.Fatal(err)
+	}
+	duplicate.Line = "another line"
+	data, _ := json.Marshal(duplicate)
+	write(filepath.Join(target, ".assembly-lines", duplicate.Line, "runs", "fixture", "run.json"), string(data), 0o644)
+	if err := runNamed("fixture", "", false, "", target, 2); err == nil || !strings.Contains(err.Error(), "multiple lines") {
+		t.Fatalf("expected duplicate run rejection, got %v", err)
+	}
+
 }

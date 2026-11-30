@@ -2,7 +2,7 @@
 
 Each folder is one machine's harness configuration directory. Edit its
 `AGENTS.md` to change its instructions, including the validator's lens.
-The factory supplies seed and plan paths, current work, findings, and JSON
+The factory supplies seed, plan and run-folder paths, current work, findings, and JSON
 result fields. It does not supply the machine's role or quality rules.
 
 `machine.json` has three optional fields:
@@ -27,9 +27,9 @@ machine's configuration. For example, for the default Pi machines, from
 the repository root:
 
 ```sh
-for machine in planner doer validator; do
-  install -m 600 ~/.pi/agent/auth.json "factory/assembly-lines/careful/machines/$machine/auth.json"
-  git check-ignore "factory/assembly-lines/careful/machines/$machine/auth.json"
+for machine in planner doer; do
+  install -m 600 ~/.pi/agent/auth.json "tetris/tetris-005/.assembly-lines/quick/machines/$machine/auth.json"
+  git check-ignore "tetris/tetris-005/.assembly-lines/quick/machines/$machine/auth.json"
 done
 ```
 
@@ -55,7 +55,7 @@ machine instructions. The target remains the working directory.
 Codex's project-instruction limit is described in its
 [official configuration reference](https://developers.openai.com/codex/config-reference/).
 
-The public launcher resolves the line from its own location, even when
-called from elsewhere. `--line <folder>` selects its graph and machine
-folders together. Edit the DOT graph to change the route, and edit each
+The public launcher resolves the factory executable from its own location.
+`--target <folder> --line quick` selects this target’s graph and machine
+folders together. Relative target and seed paths use the caller’s working directory. Edit the DOT graph to change the route, and edit each
 machine's configuration and instructions to change what it does.

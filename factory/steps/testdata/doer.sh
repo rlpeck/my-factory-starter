@@ -19,5 +19,6 @@ fi
 file="$task.txt"
 if [ "${FACTORY_TEST_SENTINEL:-false}" = true ]; then file=SENTINEL; fi
 printf 'Implemented %s, attempt %s\n' "$task" "$count" > "$file"
+printf 'Seed: %s\n' "$seed" >> "$file"
 # The doer never marks the parent task done and does not decide completion.
 result "{\"task\": \"$task\"}"

@@ -9,7 +9,7 @@ import (
 )
 
 func (s *scenario) machineDir(role string) string {
-	return filepath.Join(s.root, "factory", "assembly-lines", "careful", "machines", role)
+	return filepath.Join(s.target, ".assembly-lines", s.selectedLine(), "machines", role)
 }
 
 func (s *scenario) prepareMachines() error {
@@ -22,7 +22,7 @@ func (s *scenario) prepareMachines() error {
 			return err
 		}
 		for _, name := range []string{"AGENTS.md", ".gitignore", "CLAUDE.md", "config.toml"} {
-			data, err := os.ReadFile(filepath.Join("..", "assembly-lines", "careful", "machines", role, name))
+			data, err := os.ReadFile(filepath.Join("..", "..", "tetris", "tetris-005", ".assembly-lines", "careful", "machines", role, name))
 			if err != nil {
 				return err
 			}

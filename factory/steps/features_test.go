@@ -31,6 +31,7 @@ func TestFeatures(t *testing.T) {
 func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	s := &scenario{t: t, snapshots: map[string]string{}}
 	registerLineSteps(sc, s)
+	registerRunSteps(sc, s)
 
 	sc.Step(`^a copy of the factory$`, s.copyFactory)
 	sc.Step(`^a new target$`, func() error {
@@ -55,15 +56,20 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return s.instructions("validator", text)
 	})
 	sc.Step(`^the doer was given "([^"]*)"$`, func(text string) error {
+		s.lastPromptRole = "doer"
 		return s.promptContains("doer", text)
 	})
 	sc.Step(`^it was not given "([^"]*)"$`, func(text string) error {
-		prompt, err := s.machinePrompt("validator")
+		role := s.lastPromptRole
+		if role == "" {
+			return fmt.Errorf("no preceding machine prompt assertion")
+		}
+		prompt, err := s.machinePrompt(role)
 		if err != nil {
 			return err
 		}
 		if strings.Contains(prompt, text) {
-			return fmt.Errorf("validator received another machine's instructions: %s", prompt)
+			return fmt.Errorf("%s received another machine's instructions: %s", role, prompt)
 		}
 		return nil
 	})
@@ -101,9 +107,17 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	sc.Step(`^no target is chosen$`, func() { s.targetArg = "" })
 	sc.Step(`^the target folder does not exist$`, func() error { return os.RemoveAll(s.target) })
 	sc.Step(`^the target is outside any Git repository$`, func() error {
+		previousTarget := s.target
 		s.target = filepath.Join(t.TempDir(), "standalone")
+		if err := os.CopyFS(s.target, os.DirFS(previousTarget)); err != nil {
+			return err
+		}
+		if r := s.runs[s.runName]; r != nil {
+			r.target = s.target
+			r.targetArg = s.target
+		}
 		s.targetArg = s.target
-		// The factory, rather than this fixture, must create and initialize it.
+		// The line is present, but the factory must initialize Git here.
 		_, err := s.git(filepath.Dir(s.target), "rev-parse", "--show-toplevel")
 		if err == nil {
 			return fmt.Errorf("standalone fixture unexpectedly belongs to a repository")
@@ -199,7 +213,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return nil
 	})
 	sc.Step(`^the validator's lens is (.+)$`, s.setLens)
-	sc.Step(`^the validator was given "([^"]*)"$`, func(text string) error { return s.promptContains("validator", text) })
+	sc.Step(`^the validator was given "([^"]*)"$`, func(text string) error { s.lastPromptRole = "validator"; return s.promptContains("validator", text) })
 	sc.Step(`^the doer was given the validator's findings$`, func() error {
 		if err := s.checkMachineCalls("doer", 4); err != nil {
 			return err
@@ -397,7 +411,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		}
 		// A relative plan path is valid because the agent must run in its target.
 		if !strings.Contains(prompt, filepath.Join(s.root, s.seed)) ||
-			!(strings.Contains(prompt, s.planPath()) || strings.Contains(prompt, ".factory/plan.md")) {
+			!(strings.Contains(prompt, s.planPath()) || strings.Contains(prompt, filepath.ToSlash(mustRelative(s.target, s.planPath())))) {
 			return fmt.Errorf("agent arguments did not identify the resolved seed and target plan: %s", prompt)
 		}
 		calls, err := os.ReadFile(s.roleExecutable("doer") + ".doer.calls")
@@ -473,6 +487,6 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return s.review("The actual playable Tetris board has exactly 8 columns, as shown by its implementation and terminal display.")
 	})
 	sc.Step(`^every task in the plan comes from the seed$`, func() error {
-		return s.review("Every task in .factory/plan.md contributes to implementing the seed, and no task introduces unrelated requirements. Read both files.")
+		return s.review("Every task in " + s.planPath() + " contributes to implementing the seed, and no task introduces unrelated requirements. Read both files.")
 	})
 }

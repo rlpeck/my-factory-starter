@@ -6,4 +6,4 @@ factory_dir=$(dirname -- "$source_path")
 build_dir=$(mktemp -d)
 trap 'rm -rf -- "$build_dir"' EXIT
 go -C "$factory_dir" build -o "$build_dir/factory" ./cmd/factory
-"$build_dir/factory" --line "$factory_dir/assembly-lines/careful" "$@"
+"$build_dir/factory" "$@"
