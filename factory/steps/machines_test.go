@@ -11,7 +11,7 @@ import (
 const testFinding = "Extract core logic from terminal input."
 
 func (s *scenario) checkMachineCalls(role string, want int) error {
-	data, err := os.ReadFile(s.agentExecutable() + "." + role + ".calls")
+	data, err := os.ReadFile(s.roleExecutable(role) + "." + role + ".calls")
 	if os.IsNotExist(err) && want == 0 {
 		return nil
 	}
@@ -32,7 +32,7 @@ func (s *scenario) machinePrompt(role string) (string, error) {
 	if err := s.success(); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(s.agentExecutable() + "." + role + ".args")
+	data, err := os.ReadFile(s.roleExecutable(role) + "." + role + ".args")
 	if err != nil {
 		return "", fmt.Errorf("no %s prompt recorded: %w", role, err)
 	}
@@ -71,6 +71,31 @@ func (s *scenario) installRealHarness(inject bool) error {
 	s.harness = filepath.Join(dir, "real-agent")
 	if err := os.WriteFile(s.harness, script, 0o755); err != nil {
 		return err
+	}
+	// This path is reached only for explicitly selected @real-agent examples.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	for _, role := range []string{"planner", "doer", "validator"} {
+		if err := s.configure(role, "harness", s.harness); err != nil {
+			return err
+		}
+		if err := s.configure(role, "model", ""); err != nil {
+			return err
+		}
+		login, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "auth.json"))
+		if err == nil {
+			if err := os.WriteFile(filepath.Join(s.machineDir(role), "auth.json"), login, 0o600); err != nil {
+				return err
+			}
+		} else if os.IsNotExist(err) {
+			if err := os.Remove(filepath.Join(s.machineDir(role), "auth.json")); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		} else {
+			return err
+		}
 	}
 	if inject {
 		return os.WriteFile(filepath.Join(dir, "inject-untestable"), []byte("first doer attempt\n"), 0o644)

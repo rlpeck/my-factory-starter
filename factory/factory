@@ -3,4 +3,4 @@ set -euo pipefail
 
 source_path=$(readlink -f -- "${BASH_SOURCE[0]}")
 factory_dir=$(dirname -- "$source_path")
-exec go run "$factory_dir/cmd/factory/main.go" "$@"
+exec go run "$factory_dir/cmd/factory/main.go" --machines "$factory_dir/machines" "$@"

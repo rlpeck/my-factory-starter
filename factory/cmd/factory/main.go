@@ -16,8 +16,7 @@ import (
 func main() {
 	seed := flag.String("seed", "", "seed file")
 	target := flag.String("target", "", "target folder")
-	harness := flag.String("harness", "pi", "coding agent executable")
-	lens := flag.String("lens", "testability", "validator's review lens")
+	machinesDir := flag.String("machines", "factory/machines", "machine configuration folder")
 	maxAttempts := flag.Int("max-attempts", 3, "maximum attempts per task")
 	all := flag.Bool("all", false, "run until complete")
 	flag.Parse()
@@ -36,6 +35,16 @@ func main() {
 	if _, err := os.Stat(seedPath); err != nil {
 		fmt.Fprintln(os.Stderr, "there is no seed:", err)
 		os.Exit(1)
+	}
+
+	machines := map[string]machine{}
+	for _, name := range []string{"planner", "doer", "validator"} {
+		m, err := loadMachine(*machinesDir, name)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		machines[name] = m
 	}
 
 	if err := os.MkdirAll(*target, 0o755); err != nil {
@@ -57,12 +66,8 @@ func main() {
 	}
 
 	prompt := fmt.Sprintf(
-		"Role: planner\nRead the seed at %s. "+
-			"Maintain only .factory/plan.md. Create it if missing. "+
-			"Do not stage or commit changes; the factory handles commits. "+
-			"Mark a task done only after its work is committed. "+
-			"End your answer with a single-line JSON object, without Markdown fences, "+
-			"with complete: true when no task remains, otherwise complete: false.",
+		"Seed: %s\nPlan: .factory/plan.md\n"+
+			"Result: a single-line JSON object with complete (a boolean).",
 		seedPath,
 	)
 
@@ -70,7 +75,7 @@ func main() {
 		_, planErr := os.Stat(
 			filepath.Join(*target, ".factory", "plan.md"),
 		)
-		payload, err := runMachine(*harness, *target, prompt)
+		payload, err := runMachine(machines["planner"], *target, prompt)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -88,20 +93,13 @@ func main() {
 
 		if planErr == nil && !*result.Complete {
 			doerPrompt := fmt.Sprintf(
-				"Role: doer\nRead the seed at %s and .factory/plan.md. "+
-					"Implement the next unfinished task. "+
-					"Do not stage or commit changes; the factory commits only after validation. "+
-					"Leave the parent task unchecked for the planner. "+
-					"End your answer with a single-line JSON object describing the work, without Markdown fences.",
+				"Seed: %s\nPlan: .factory/plan.md\n"+
+					"Result: a single-line JSON object describing the work.",
 				seedPath,
 			)
 
 			for attempt := 1; ; attempt++ {
-				doer := exec.Command(*harness, "--print", "--no-session", doerPrompt)
-				doer.Dir = *target
-				doer.Stdout = os.Stdout
-				doer.Stderr = os.Stderr
-				if err := doer.Run(); err != nil {
+				if _, err := runMachine(machines["doer"], *target, doerPrompt); err != nil {
 					fmt.Fprintln(os.Stderr, "could not run the doer:", err)
 					os.Exit(1)
 				}
@@ -116,15 +114,12 @@ func main() {
 					os.Exit(1)
 				}
 				validatorPrompt := fmt.Sprintf(
-					"Role: validator\nRead the seed at %s and .factory/plan.md. "+
-						"Review the current task's work through this lens: %s. "+
-						"Change neither the plan nor the work; do not stage or commit changes. "+
-						"End your answer with a single-line JSON object, without Markdown fences, "+
-						"with satisfied (a boolean) and findings (an array of strings).\n"+
+					"Seed: %s\nPlan: .factory/plan.md\n"+
+						"Result: a single-line JSON object with satisfied (a boolean) and findings (an array of strings).\n"+
 						"Current task's work:\n%s",
-					seedPath, *lens, work,
+					seedPath, work,
 				)
-				verdict, err := runMachine(*harness, *target, validatorPrompt)
+				verdict, err := runMachine(machines["validator"], *target, validatorPrompt)
 				if err != nil {
 					fmt.Fprintln(os.Stderr, "could not run the validator:", err)
 					os.Exit(1)
@@ -144,12 +139,8 @@ func main() {
 					fmt.Fprintln(os.Stderr, "attempt limit reached; validator is not satisfied:", validation.Findings)
 					os.Exit(1)
 				}
-				doerPrompt += fmt.Sprintf(
-					"\nValidator findings: %s\n"+
-						"Record each finding as a subtask of the current task in .factory/plan.md, "+
-						"address it, and mark the subtask done. Leave the parent task unchecked.",
-					strings.Join(validation.Findings, "\n"),
-				)
+				findings, _ := json.Marshal(validation.Findings)
+				doerPrompt += "\nValidator findings: " + string(findings)
 			}
 		}
 
@@ -178,7 +169,7 @@ func main() {
 		}
 
 		if planErr == nil && !*result.Complete {
-			payload, err := runMachine(*harness, *target, prompt)
+			payload, err := runMachine(machines["planner"], *target, prompt)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
@@ -223,9 +214,87 @@ func main() {
 	}
 }
 
-func runMachine(harness, target, prompt string) ([]byte, error) {
-	cmd := exec.Command(harness, "--print", "--no-session", prompt)
+type machine struct {
+	Harness   string `json:"harness"`
+	Model     string `json:"model"`
+	APIKeyEnv string `json:"api_key_env"`
+	dir       string
+}
+
+func loadMachine(root, name string) (machine, error) {
+	dir, err := filepath.Abs(filepath.Join(root, name))
+	if err != nil {
+		return machine{}, err
+	}
+	m := machine{Harness: "pi", dir: dir}
+	data, err := os.ReadFile(filepath.Join(dir, "machine.json"))
+	if err != nil && !os.IsNotExist(err) {
+		return m, err
+	}
+	if err == nil {
+		if err := json.Unmarshal(data, &m); err != nil {
+			return m, fmt.Errorf("%s configuration: %w", name, err)
+		}
+	}
+	if m.Harness == "" {
+		m.Harness = "pi"
+	}
+	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
+		return m, fmt.Errorf("%s instructions: %w", name, err)
+	}
+	login := "auth.json"
+	if filepath.Base(m.Harness) == "claude" {
+		login = ".credentials.json"
+	}
+	if m.APIKeyEnv == "" {
+		m.APIKeyEnv = "ANTHROPIC_API_KEY"
+		if filepath.Base(m.Harness) == "codex" {
+			m.APIKeyEnv = "CODEX_API_KEY"
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, login)); err != nil {
+		if !os.IsNotExist(err) {
+			return m, err
+		}
+		if os.Getenv(m.APIKeyEnv) == "" {
+			return m, fmt.Errorf("%s cannot sign in: copy a login to %s or set %s", name, filepath.Join(dir, login), m.APIKeyEnv)
+		}
+	}
+	return m, nil
+}
+
+func (m machine) command(target, prompt string) *exec.Cmd {
+	var args []string
+	var configEnv string
+	switch filepath.Base(m.Harness) {
+	case "claude":
+		configEnv = "CLAUDE_CONFIG_DIR"
+		args = []string{"--print", "--setting-sources", "user", "--no-session-persistence"}
+	case "codex":
+		configEnv = "CODEX_HOME"
+		args = []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "workspace-write",
+			"-c", "project_doc_max_bytes=0", "-c", `cli_auth_credentials_store="file"`}
+	default:
+		configEnv = "PI_CODING_AGENT_DIR"
+		args = []string{"--print", "--no-session", "--no-context-files", "--append-system-prompt", filepath.Join(m.dir, "AGENTS.md")}
+	}
+	if m.Model != "" {
+		args = append(args, "--model", m.Model)
+	}
+	cmd := exec.Command(m.Harness, append(args, prompt)...)
 	cmd.Dir = target
+	for _, variable := range os.Environ() {
+		key, _, _ := strings.Cut(variable, "=")
+		if key != "PI_CODING_AGENT_DIR" && key != "CLAUDE_CONFIG_DIR" && key != "CODEX_HOME" {
+			cmd.Env = append(cmd.Env, variable)
+		}
+	}
+	cmd.Env = append(cmd.Env, configEnv+"="+m.dir)
+	return cmd
+}
+
+func runMachine(m machine, target, prompt string) ([]byte, error) {
+	cmd := m.command(target, prompt)
 
 	var answer bytes.Buffer
 	cmd.Stdout = io.MultiWriter(os.Stdout, &answer)

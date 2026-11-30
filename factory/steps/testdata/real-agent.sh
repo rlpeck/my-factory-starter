@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-prompt="$*"
 dir=$(dirname -- "$0")
 real_pi=$(cat "$dir/real-pi")
-case "$prompt" in
-    *'Role: planner'*) role=planner ;;
-    *'Role: doer'*) role=doer ;;
-    *'Role: validator'*) role=validator ;;
-    *) printf '%s\n' 'real test harness: prompt must identify its machine role' >&2; exit 1 ;;
+role=$(basename -- "${PI_CODING_AGENT_DIR:-missing}")
+case "$role" in
+    planner|doer|validator) ;;
+    *) printf '%s\n' 'real test harness: machine configuration directory missing' >&2; exit 1 ;;
 esac
 printf '%s\n' "$PWD" >> "$0.calls"
 printf '%s\n' "$PWD" >> "$0.$role.calls"
 count=$(wc -l < "$0.$role.calls")
 printf '%s\n' "$@" > "$0.$role.args.$count"
 printf '%s\n' "$@" > "$0.$role.args"
+cat "$PI_CODING_AGENT_DIR/AGENTS.md" >> "$0.$role.args"
 if [ "$role" = doer ] && [ -f "$dir/inject-untestable" ] && [ ! -f "$dir/injected" ]; then
     cat > terminal-input.js <<'JS'
 // Deliberately coupled to live terminal input, time, and randomness.

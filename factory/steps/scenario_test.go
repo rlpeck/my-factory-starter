@@ -27,6 +27,7 @@ type scenario struct {
 	doerEnabled, doerUnavailable              bool
 	validatorMode, lens                       string
 	maxAttempts                               int
+	apiKey                                    string
 }
 
 type planTask struct {
@@ -45,7 +46,26 @@ func (s *scenario) git(dir string, args ...string) (string, error) {
 
 func (s *scenario) copyFactory() error {
 	s.root = s.t.TempDir()
-	if err := os.CopyFS(filepath.Join(s.root, "factory"), os.DirFS("..")); err != nil {
+	// Copy source only: never clone real machine logins, caches, or sessions.
+	for _, dir := range []string{"cmd", "steps", "spec"} {
+		if err := os.CopyFS(filepath.Join(s.root, "factory", dir), os.DirFS(filepath.Join("..", dir))); err != nil {
+			return err
+		}
+	}
+	for _, name := range []string{"factory", "go.mod", "go.sum", ".gitignore"} {
+		data, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			return err
+		}
+		mode := os.FileMode(0o644)
+		if name == "factory" {
+			mode = 0o755
+		}
+		if err := os.WriteFile(filepath.Join(s.root, "factory", name), data, mode); err != nil {
+			return err
+		}
+	}
+	if err := s.prepareMachines(); err != nil {
 		return err
 	}
 	for _, args := range [][]string{
@@ -154,17 +174,18 @@ func (s *scenario) run(all, absolute bool) error {
 		}
 		args = append(args, "--target", target)
 	}
-	if s.harness != "" {
-		args = append(args, "--harness", s.harness)
-	}
 	if s.maxAttempts > 0 {
 		args = append(args, "--max-attempts", fmt.Sprint(s.maxAttempts))
 	}
-	if s.lens != "" {
-		args = append(args, "--lens", s.lens)
-	}
 	if all {
 		args = append(args, "--all")
+	}
+	if s.protected != "" {
+		// All Given steps, including machine setup, precede the run being checked.
+		s.protected, err = s.protectedState()
+		if err != nil {
+			return err
+		}
 	}
 	timeout := 15 * time.Second
 	if s.realAgent {
@@ -179,6 +200,7 @@ func (s *scenario) run(all, absolute bool) error {
 		"GIT_COMMITTER_NAME=Factory tests", "GIT_COMMITTER_EMAIL=factory@example.test")
 	if !s.realAgent {
 		cmd.Env = append(cmd.Env, "PATH="+filepath.Join(s.root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"ANTHROPIC_API_KEY="+s.apiKey,
 			fmt.Sprintf("FACTORY_TEST_SENTINEL=%t", s.sentinel), fmt.Sprintf("FACTORY_TEST_PROSE_PLAN=%t", s.prosePlan),
 			fmt.Sprintf("FACTORY_TEST_BAD_RESULT=%t", s.badResult), "FACTORY_TEST_CHATTER="+s.chatter,
 			fmt.Sprintf("FACTORY_TEST_DOER_ENABLED=%t", s.doerEnabled),

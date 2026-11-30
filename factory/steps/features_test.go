@@ -44,7 +44,47 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	sc.Step(`^the planner plans the tasks alpha and beta$`, s.installAgent)
 	sc.Step(`^the doer does the next task in the plan$`, func() { s.doerEnabled = true })
 	sc.Step(`^the validator is always satisfied$`, func() { s.validatorMode = "always" })
-	sc.Step(`^no harness is chosen$`, func() { s.harness = "" })
+	sc.Step(`^no harness is chosen for the validator$`, func() error {
+		return s.configure("validator", "harness", "")
+	})
+	sc.Step(`^the doer's AGENTS\.md says "([^"]*)"$`, func(text string) error {
+		return s.instructions("doer", text)
+	})
+	sc.Step(`^the validator's AGENTS\.md says "([^"]*)"$`, func(text string) error {
+		return s.instructions("validator", text)
+	})
+	sc.Step(`^the doer was given "([^"]*)"$`, func(text string) error {
+		return s.promptContains("doer", text)
+	})
+	sc.Step(`^it was not given "([^"]*)"$`, func(text string) error {
+		prompt, err := s.machinePrompt("validator")
+		if err != nil {
+			return err
+		}
+		if strings.Contains(prompt, text) {
+			return fmt.Errorf("validator received another machine's instructions: %s", prompt)
+		}
+		return nil
+	})
+	sc.Step(`^the doer has its own login$`, func() error { return s.ownLogin("doer") })
+	sc.Step(`^the doer has no login$`, func() error {
+		err := os.Remove(filepath.Join(s.machineDir("doer"), "auth.json"))
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	})
+	sc.Step(`^there is an API key for the doer's provider$`, func() { s.apiKey = "fixture-api-key" })
+	sc.Step(`^there is no API key for the doer's provider$`, func() { s.apiKey = "" })
+	sc.Step(`^the doer signed in with its own login$`, func() error { return s.checkAuth("login") })
+	sc.Step(`^the doer signed in with the API key$`, func() error { return s.checkAuth("api-key") })
+	sc.Step(`^the doer's login is ignored by Git$`, s.checkLoginIgnored)
+	sc.Step(`^it reports that the doer cannot sign in$`, func() error {
+		if !s.finished || s.runErr == nil || !strings.Contains(string(s.output), "doer cannot sign in") {
+			return fmt.Errorf("expected doer sign-in failure; got %v: %s", s.runErr, s.output)
+		}
+		return nil
+	})
 	sc.Step(`^the doer cannot be run$`, func() { s.doerUnavailable = true })
 	sc.Step(`^no plan$`, func() error { return os.RemoveAll(s.planPath()) })
 	sc.Step(`^a plan with three tasks, none of them done$`, func() error { return s.preparePlan(0) })
@@ -147,7 +187,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		}
 		return nil
 	})
-	sc.Step(`^the validator's lens is (.+)$`, func(lens string) { s.lens = lens })
+	sc.Step(`^the validator's lens is (.+)$`, s.setLens)
 	sc.Step(`^the validator was given "([^"]*)"$`, func(text string) error { return s.promptContains("validator", text) })
 	sc.Step(`^the doer was given the validator's findings$`, func() error {
 		if err := s.checkMachineCalls("doer", 2); err != nil {
@@ -373,6 +413,22 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	})
 
 	// These definitions run only when @real-agent is deliberately selected.
+	sc.Step(`^the folder above the target has an AGENTS\.md saying "([^"]*)"$`, func(text string) error {
+		return os.WriteFile(filepath.Join(filepath.Dir(s.target), "AGENTS.md"), []byte(text+"\n"), 0o644)
+	})
+	sc.Step(`^the target's CODEWORD file says "([^"]*)"$`, func(want string) error {
+		if err := s.success(); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(filepath.Join(s.target, "CODEWORD"))
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(data)) != want {
+			return fmt.Errorf("expected CODEWORD %q, got %q", want, data)
+		}
+		return nil
+	})
 	sc.Step(`^every machine runs pi$`, func() error { s.realAgent = true; return s.installRealHarness(false) })
 	sc.Step(`^the validator's findings are about (.+)$`, s.reviewFindings)
 	sc.Step(`^the doer's first attempt at a task is untestable$`, s.untestableAttempt)
