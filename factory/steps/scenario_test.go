@@ -15,6 +15,11 @@ import (
 )
 
 type scenario struct {
+	reviewerReports                           []string
+	reviewerFault                             string
+	fanBarrier                                bool
+	workRecipients                            []string
+	reviewerMode, synthMode                   string
 	taskPrefix, lastPromptRole                string
 	lineName, runName                         string
 	runs                                      map[string]*fixtureRun
@@ -102,7 +107,7 @@ func (s *scenario) installAgent() error {
 		return err
 	}
 	s.harness = filepath.Join(dir, "test-agent")
-	for _, name := range []string{"agent.sh", "common.sh", "planner.sh", "doer.sh", "validator.sh"} {
+	for _, name := range []string{"agent.sh", "common.sh", "planner.sh", "doer.sh", "validator.sh", "fan-agent.py"} {
 		script, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			return err
@@ -120,7 +125,12 @@ func (s *scenario) installAgent() error {
 			return err
 		}
 	}
-	return nil
+
+	data, err := os.ReadFile(filepath.Join(dir, "fan-agent.py"))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "fan-agent"), data, 0o755)
 }
 
 func (s *scenario) preparePlan(done int) error {
@@ -226,7 +236,22 @@ func (s *scenario) run(checkLine, absolute bool) error {
 			fmt.Sprintf("FACTORY_TEST_BAD_RESULT=%t", s.badResult), "FACTORY_TEST_CHATTER="+s.chatter,
 			fmt.Sprintf("FACTORY_TEST_DOER_ENABLED=%t", s.doerEnabled),
 			fmt.Sprintf("FACTORY_TEST_DOER_UNAVAILABLE=%t", s.doerUnavailable),
-			"FACTORY_TEST_VALIDATOR_MODE="+s.validatorMode)
+			"FACTORY_TEST_VALIDATOR_MODE="+s.validatorMode,
+			"FACTORY_TEST_REVIEWER_MODE="+s.reviewerMode, "FACTORY_TEST_SYNTH_MODE="+s.synthMode,
+			"FACTORY_TEST_REVIEWER_FAULT="+s.reviewerFault)
+		reports, err := json.Marshal(s.reviewerReports)
+		if err != nil {
+			return err
+		}
+		cmd.Env = append(cmd.Env, "FACTORY_TEST_REPORTS="+string(reports))
+		if s.fanBarrier {
+			path, closeGate, err := s.reviewerGate()
+			if err != nil {
+				return err
+			}
+			defer closeGate()
+			cmd.Env = append(cmd.Env, "FACTORY_TEST_REVIEWER_GATE="+path)
+		}
 	}
 	// Kill the entire test process group if a broken --all loop never exits.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

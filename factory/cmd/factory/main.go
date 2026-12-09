@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 )
 
 func main() {
@@ -71,6 +74,7 @@ func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, max
 	}
 	visits := map[string]int{}
 	var findings []string
+	var reports map[string]json.RawMessage
 	for current != "finish" {
 		if current == line.planner {
 			if len(visits) != 0 {
@@ -86,29 +90,38 @@ func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, max
 			}
 			visits[current]++
 		}
-		if _, err := gitOutput(target, "add", "--", ".", ":(exclude).assembly-lines"); err != nil {
-			return err
-		}
-		work, err := gitOutput(target, "diff", "--cached", "--", ".", ":(exclude).assembly-lines")
+		work, err := pendingWork(target)
 		if err != nil {
 			return err
 		}
-		fields, _ := json.Marshal(line.fields(current))
-		feedback, _ := json.Marshal(findings)
-		prompt := fmt.Sprintf(
-			"Seed: %s\nPlan: %s\nRun folder: %s\nCurrent task's work:\n%s\n"+
-				"Validator findings: %s\n"+
-				"Result: a single-line JSON object with these boolean fields: %s, "+
-				"and findings (an array of strings, if any).",
-			seed, filepath.Join(runDir, "plan.md"), runDir, work, feedback, fields,
-		)
-		payload, err := runMachine(machines[current], target, prompt)
-		if err != nil {
-			return fmt.Errorf("could not run %s or read its result: %w", current, err)
+		prompt := taskPrompt(seed, runDir, string(work), findings, line.fields(current))
+		if reports != nil {
+			data, err := json.Marshal(reports)
+			if err != nil {
+				return err
+			}
+			prompt = fmt.Sprintf("Branch results: %s\n%s", data, resultRequest(line.fields(current)))
+			reports = nil
 		}
-		var result map[string]json.RawMessage
-		if err := json.Unmarshal(payload, &result); err != nil || result == nil {
-			return fmt.Errorf("could not read %s's result: expected a JSON object", current)
+		result, err := invokeMachine(context.Background(), machines[current], current, target, prompt)
+		if err != nil {
+			return err
+		}
+		if branches, meeting := line.fanOut(current); len(branches) > 0 {
+			work, err := pendingWork(target)
+			if err != nil {
+				return err
+			}
+			prompts := map[string]string{}
+			for _, branch := range branches {
+				prompts[branch] = taskPrompt(seed, runDir, string(work), findings, line.fields(branch))
+			}
+			reports, err = runBranches(machines, branches, target, prompts)
+			if err != nil {
+				return err
+			}
+			current = meeting
+			continue
 		}
 		next, err := line.next(current, result)
 		if err != nil {
@@ -208,7 +221,7 @@ func loadMachine(root, name string) (machine, error) {
 	return m, nil
 }
 
-func (m machine) command(target, prompt string) *exec.Cmd {
+func (m machine) command(ctx context.Context, target, prompt string) *exec.Cmd {
 	var args []string
 	var configEnv string
 	switch filepath.Base(m.Harness) {
@@ -226,7 +239,12 @@ func (m machine) command(target, prompt string) *exec.Cmd {
 	if m.Model != "" {
 		args = append(args, "--model", m.Model)
 	}
-	cmd := exec.Command(m.Harness, append(args, prompt)...)
+	cmd := exec.CommandContext(ctx, m.Harness, append(args, prompt)...)
+	if ctx.Done() != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
+	cmd.WaitDelay = time.Second
 	cmd.Dir = target
 	for _, variable := range os.Environ() {
 		key, _, _ := strings.Cut(variable, "=")
@@ -239,7 +257,11 @@ func (m machine) command(target, prompt string) *exec.Cmd {
 }
 
 func runMachine(m machine, target, prompt string) ([]byte, error) {
-	cmd := m.command(target, prompt)
+	return runMachineContext(context.Background(), m, target, prompt)
+}
+
+func runMachineContext(ctx context.Context, m machine, target, prompt string) ([]byte, error) {
+	cmd := m.command(ctx, target, prompt)
 
 	var answer bytes.Buffer
 	cmd.Stdout = io.MultiWriter(os.Stdout, &answer)
@@ -253,5 +275,22 @@ func runMachine(m machine, target, prompt string) ([]byte, error) {
 			return []byte(line), nil
 		}
 	}
-	return nil, fmt.Errorf("could not read the machine's result")
+	return nil, errNoResult
+}
+
+func pendingWork(target string) ([]byte, error) {
+	if _, err := gitOutput(target, "add", "--", ".", ":(exclude).assembly-lines"); err != nil {
+		return nil, err
+	}
+	return gitOutput(target, "diff", "--cached", "--", ".", ":(exclude).assembly-lines")
+}
+
+func resultRequest(fields []string) string {
+	names, _ := json.Marshal(fields)
+	return fmt.Sprintf("Result: a single-line JSON object with these boolean fields: %s, and findings (an array of strings, if any).", names)
+}
+
+func taskPrompt(seed, runDir, work string, findings []string, fields []string) string {
+	feedback, _ := json.Marshal(findings)
+	return fmt.Sprintf("Seed: %s\nPlan: %s\nRun folder: %s\nCurrent task's work:\n%s\nValidator findings: %s\n%s", seed, filepath.Join(runDir, "plan.md"), runDir, work, feedback, resultRequest(fields))
 }

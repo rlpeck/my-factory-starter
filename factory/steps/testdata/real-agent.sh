@@ -4,7 +4,7 @@ dir=$(dirname -- "$0")
 real_pi=$(cat "$dir/real-pi")
 role=$(basename -- "${PI_CODING_AGENT_DIR:-missing}")
 case "$role" in
-    planner|doer|validator) ;;
+    planner|doer|validator|reviewer_1|reviewer_2|reviewer_3|synthesiser) ;;
     *) printf '%s\n' 'real test harness: machine configuration directory missing' >&2; exit 1 ;;
 esac
 printf '%s\n' "$PWD" >> "$0.calls"

@@ -72,6 +72,23 @@ func readLine(dir string) (assemblyLine, error) {
 	if len(line.edges["finish"]) != 0 || line.planner == "" {
 		return line, fmt.Errorf("assembly line needs a finish reached only from its planner")
 	}
+	for _, node := range line.nodes {
+		branches, _ := line.fanOut(node)
+		if len(branches) == 0 {
+			continue
+		}
+		meeting := ""
+		for _, branch := range branches {
+			edges := line.edges[branch]
+			if len(edges) != 1 || edges[0].field != "" || edges[0].to == node || edges[0].to == branch || edges[0].to == "start" || edges[0].to == "finish" {
+				return line, fmt.Errorf("branches from %s do not meet", node)
+			}
+			if meeting != "" && edges[0].to != meeting {
+				return line, fmt.Errorf("branches from %s do not meet", node)
+			}
+			meeting = edges[0].to
+		}
+	}
 	var unreachable []error
 	for _, node := range line.nodes {
 		seen := map[string]bool{}
@@ -140,4 +157,23 @@ func (line assemblyLine) next(name string, result map[string]json.RawMessage) (s
 		return "", fmt.Errorf("result of %s matches no edge", name)
 	}
 	return next, nil
+}
+
+// Multiple unconditional edges are the graph's fan-out operation.
+func (line assemblyLine) fanOut(name string) ([]string, string) {
+	edges := line.edges[name]
+	if len(edges) < 2 {
+		return nil, ""
+	}
+	var branches []string
+	for _, edge := range edges {
+		if edge.field != "" {
+			return nil, ""
+		}
+		branches = append(branches, edge.to)
+	}
+	if len(line.edges[branches[0]]) == 0 {
+		return branches, ""
+	}
+	return branches, line.edges[branches[0]][0].to
 }

@@ -32,6 +32,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	s := &scenario{t: t, snapshots: map[string]string{}}
 	registerLineSteps(sc, s)
 	registerRunSteps(sc, s)
+	registerFanSteps(sc, s)
 
 	sc.Step(`^a copy of the factory$`, s.copyFactory)
 	sc.Step(`^a new target$`, func() error {
@@ -227,15 +228,22 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return s.promptContains("validator", "Implemented beta")
 	})
 	sc.Step(`^it was not given the work for the first task$`, func() error {
-		prompt, err := s.machinePrompt("validator")
-		if err != nil {
-			return err
+		roles := s.workRecipients
+		if len(roles) == 0 {
+			roles = []string{"validator"}
 		}
-		if strings.Contains(prompt, "alpha.txt") || strings.Contains(prompt, "Implemented alpha") {
-			return fmt.Errorf("validator was given previously committed work: %s", prompt)
+		for _, role := range roles {
+			prompt, err := s.machinePrompt(role)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(prompt, "alpha.txt") || strings.Contains(prompt, "Implemented alpha") {
+				return fmt.Errorf("%s was given previously committed work: %s", role, prompt)
+			}
 		}
 		return nil
 	})
+
 	sc.Step(`^it reports that there is no seed$`, func() error { return s.reportsMissing("seed") })
 	sc.Step(`^it reports that a target is required$`, func() error { return s.reportsMissing("target") })
 	sc.Step(`^the factory has stopped$`, func() error {

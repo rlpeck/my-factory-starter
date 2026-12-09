@@ -90,15 +90,36 @@ func (s *scenario) installRealHarness(inject bool) error {
 	if err != nil {
 		return err
 	}
-	for _, role := range []string{"planner", "doer", "validator"} {
+	entries, err := os.ReadDir(filepath.Dir(s.machineDir("planner")))
+	if err != nil {
+		return err
+	}
+	providers := map[string]bool{}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		role := entry.Name()
+		model := ""
+		if strings.HasPrefix(role, "reviewer_") {
+			model = os.Getenv("FACTORY_REAL_" + strings.ToUpper(role) + "_MODEL")
+			provider, _, ok := strings.Cut(model, "/")
+			if !ok || provider == "" || providers[provider] {
+				return fmt.Errorf("set FACTORY_REAL_REVIEWER_1_MODEL, FACTORY_REAL_REVIEWER_2_MODEL and FACTORY_REAL_REVIEWER_3_MODEL to provider/model names from three different providers")
+			}
+			providers[provider] = true
+		}
 		if err := s.configure(role, "harness", s.harness); err != nil {
 			return err
 		}
-		if err := s.configure(role, "model", ""); err != nil {
+		if err := s.configure(role, "model", model); err != nil {
 			return err
 		}
 		login, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "auth.json"))
 		if err == nil {
+			if err := os.Remove(filepath.Join(s.machineDir(role), "auth.json")); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 			if err := os.WriteFile(filepath.Join(s.machineDir(role), "auth.json"), login, 0o600); err != nil {
 				return err
 			}
