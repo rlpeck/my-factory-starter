@@ -30,6 +30,11 @@ func invokeMachine(ctx context.Context, m machine, name, target, prompt string) 
 func runBranches(machines map[string]machine, branches []string, target string, prompts map[string]string) (map[string]json.RawMessage, error) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	return runBranchesContext(ctx, machines, branches, target, prompts)
+}
+func runBranchesContext(parent context.Context, machines map[string]machine, branches []string, target string, prompts map[string]string) (map[string]json.RawMessage, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 	type answer struct {
 		name   string
 		result map[string]json.RawMessage

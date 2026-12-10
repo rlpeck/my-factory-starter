@@ -15,6 +15,13 @@ import (
 )
 
 type scenario struct {
+	onlyStart                                 bool
+	lastEnv                                   []string
+	holdRoles, says                           []string
+	pieces                                    bool
+	control                                   *testControl
+	watcher                                   *liveWatch
+	watched                                   string
 	reviewerReports                           []string
 	reviewerFault                             string
 	fanBarrier                                bool
@@ -55,6 +62,15 @@ func (s *scenario) git(dir string, args ...string) (string, error) {
 
 func (s *scenario) copyFactory() error {
 	s.root = s.t.TempDir()
+	s.t.Cleanup(func() {
+		s.stopDaemon()
+		if s.watcher != nil {
+			s.watcher.close()
+		}
+		if s.control != nil {
+			s.control.close()
+		}
+	})
 	// Copy source only: never clone real machine logins, caches, or sessions.
 	for _, dir := range []string{"cmd", "steps", "spec"} {
 		if err := os.CopyFS(filepath.Join(s.root, "factory", dir), os.DirFS(filepath.Join("..", dir))); err != nil {
@@ -107,7 +123,7 @@ func (s *scenario) installAgent() error {
 		return err
 	}
 	s.harness = filepath.Join(dir, "test-agent")
-	for _, name := range []string{"agent.sh", "common.sh", "planner.sh", "doer.sh", "validator.sh", "fan-agent.py"} {
+	for _, name := range []string{"agent.sh", "common.sh", "planner.sh", "doer.sh", "validator.sh", "fan-agent.py", "acp-agent.py"} {
 		script, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			return err
@@ -116,17 +132,17 @@ func (s *scenario) installAgent() error {
 			return err
 		}
 	}
-	script, err := os.ReadFile(filepath.Join(dir, "agent.sh"))
+	script, err := os.ReadFile(filepath.Join(dir, "acp-agent.py"))
 	if err != nil {
 		return err
 	}
-	for _, executable := range []string{s.harness, filepath.Join(dir, "pi")} {
+	for _, executable := range []string{s.harness, filepath.Join(dir, "pi-rpc-acp")} {
 		if err := os.WriteFile(executable, script, 0o755); err != nil {
 			return err
 		}
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, "fan-agent.py"))
+	data, err := os.ReadFile(filepath.Join(dir, "acp-agent.py"))
 	if err != nil {
 		return err
 	}
@@ -226,7 +242,7 @@ func (s *scenario) run(checkLine, absolute bool) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(s.root, "factory", "factory"), args...)
 	cmd.Dir = s.root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(os.Environ(), "FACTORY_RUNTIME_DIR="+filepath.Join(s.root, "daemon"),
 		"GIT_AUTHOR_NAME=Factory tests", "GIT_AUTHOR_EMAIL=factory@example.test",
 		"GIT_COMMITTER_NAME=Factory tests", "GIT_COMMITTER_EMAIL=factory@example.test")
 	if !s.realAgent {
@@ -253,11 +269,32 @@ func (s *scenario) run(checkLine, absolute bool) error {
 			cmd.Env = append(cmd.Env, "FACTORY_TEST_REVIEWER_GATE="+path)
 		}
 	}
+	hold, _ := json.Marshal(s.holdRoles)
+	says, _ := json.Marshal(s.says)
+	cmd.Env = append(cmd.Env, "FACTORY_TEST_HOLD="+string(hold), "FACTORY_TEST_SAYS="+string(says), fmt.Sprintf("FACTORY_TEST_PIECES=%t", s.pieces))
+	if len(s.holdRoles) > 0 {
+		if s.control == nil {
+			s.control, err = newTestControl(s.root)
+			if err != nil {
+				return err
+			}
+		}
+		cmd.Env = append(cmd.Env, "FACTORY_TEST_CONTROL="+s.control.path)
+	}
+	s.lastEnv = cmd.Env
 	// Kill the entire test process group if a broken --all loop never exits.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	s.output, s.runErr = cmd.CombinedOutput()
+	if s.runErr == nil && !checkLine && !s.onlyStart {
+		watch := exec.CommandContext(ctx, filepath.Join(s.root, "factory", "factory"), "watch", s.runName, "--target", s.target)
+		watch.Dir = s.root
+		watch.Env = cmd.Env
+		output, err := watch.CombinedOutput()
+		s.output = append(s.output, output...)
+		s.runErr = err
+	}
 	s.finished = ctx.Err() == nil
 	return nil
 }

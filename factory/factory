@@ -6,4 +6,6 @@ factory_dir=$(dirname -- "$source_path")
 build_dir=$(mktemp -d)
 trap 'rm -rf -- "$build_dir"' EXIT
 go -C "$factory_dir" build -o "$build_dir/factory" ./cmd/factory
+export FACTORY_INSTANCE="$factory_dir"
+export PATH="$factory_dir/../tools/pi-rpc-acp:$PATH"
 "$build_dir/factory" "$@"

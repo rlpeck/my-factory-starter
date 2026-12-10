@@ -1,37 +1,96 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
-	"syscall"
-	"time"
 )
 
 func main() {
-	lineDir := flag.String("line", "", "assembly line name within the target")
-	runName := flag.String("run", "", "run name, unique within the target")
-	checkLine := flag.Bool("check-line", false, "validate the assembly line without running machines")
-	seed := flag.String("seed", "", "seed file")
-	target := flag.String("target", "", "target folder")
-	maxAttempts := flag.Int("max-attempts", 3, "maximum attempts per task")
-	flag.Parse()
-	if err := runNamed(*runName, *lineDir, *checkLine, *seed, *target, *maxAttempts); err != nil {
+	if err := runCLI(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
+func runCLI(args []string) error {
+	if len(args) == 2 && args[0] == "_serve" {
+		return serve(args[1])
+	}
+	action := "start"
+	name := ""
+	if len(args) > 0 && (args[0] == "watch" || args[0] == "stop") {
+		action = args[0]
+		args = args[1:]
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			name = args[0]
+			args = args[1:]
+		}
+	}
+	flags := flag.NewFlagSet("factory", flag.ContinueOnError)
+	line := flags.String("line", "", "assembly line name within the target")
+	run := flags.String("run", "", "run name, unique within the target")
+	check := flags.Bool("check-line", false, "validate the assembly line without running machines")
+	seed := flags.String("seed", "", "seed file")
+	target := flags.String("target", "", "target folder")
+	attempts := flags.Int("max-attempts", 3, "maximum attempts per task")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if action == "watch" {
+		dir, err := findRunFolder(name, *target)
+		if err != nil {
+			return err
+		}
+		watchErr := watchRecord(context.Background(), dir, os.Stdout)
+		waitErr := waitRun(name, *target)
+		return errors.Join(watchErr, waitErr)
+	}
+	if *check {
+		return runNamed(*run, *line, true, *seed, *target, *attempts)
+	}
+	if action == "stop" {
+		if name != "" && *target == "" {
+			return fmt.Errorf("a target is required (--target)")
+		}
+		_, err := daemonCommand(command{Action: "stop", Name: name, Target: *target}, false)
+		return err
+	}
+	absTarget := *target
+	absSeed := *seed
+	if absTarget != "" {
+		value, err := filepath.Abs(absTarget)
+		if err != nil {
+			return err
+		}
+		absTarget = value
+	}
+	if absSeed != "" {
+		value, err := filepath.Abs(absSeed)
+		if err != nil {
+			return err
+		}
+		absSeed = value
+	}
+	_, err := daemonCommand(command{Action: "start", Name: *run, Line: *line, Seed: absSeed, Target: absTarget, MaxAttempts: *attempts}, true)
+	if err == nil {
+		fmt.Printf("started run %s\n", *run)
+	}
+	return err
+}
 
-func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, maxAttempts int) (runErr error) {
+func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, maxAttempts int) error {
+	return runFactoryContext(context.Background(), lineDir, runDir, checkOnly, seed, target, maxAttempts)
+}
+func runFactoryContext(ctx context.Context, lineDir, runDir string, checkOnly bool, seed, target string, maxAttempts int) (runErr error) {
 	line, err := readLine(lineDir)
 	if err != nil {
 		return err
@@ -63,10 +122,33 @@ func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, max
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		return err
 	}
-	defer func() { runErr = errors.Join(runErr, commitChanges(target, runDir, "Record run")) }()
+	log, err := openRunLog(runDir)
+	if err != nil {
+		return err
+	}
+	ctx = context.WithValue(ctx, logKey{}, log)
+	if err := log.add(event{Kind: "run", State: "running"}); err != nil {
+		log.file.Close()
+		return err
+	}
+	defer func() {
+		state := "finished"
+		detail := ""
+		if ctx.Err() != nil {
+			state = "stopped"
+		} else if runErr != nil {
+			state = "failed"
+			detail = runErr.Error()
+		}
+		runErr = errors.Join(runErr, log.add(event{Kind: "run", State: state, Error: detail}), log.file.Close())
+		runErr = errors.Join(runErr, commitChanges(target, runDir, "Record run"))
+	}()
 	record, _ := json.MarshalIndent(runRecord{Seed: seed, Line: filepath.Base(lineDir)}, "", "  ")
 	if err := os.WriteFile(filepath.Join(runDir, "run.json"), append(record, '\n'), 0o644); err != nil {
 		return err
+	}
+	if ready, ok := ctx.Value(readyKey{}).(func()); ok {
+		ready()
 	}
 	current, err := line.next("start", nil)
 	if err != nil {
@@ -76,8 +158,14 @@ func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, max
 	var findings []string
 	var reports map[string]json.RawMessage
 	for current != "finish" {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if current == line.planner {
 			if len(visits) != 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				if err := commitWork(target); err != nil {
 					return err
 				}
@@ -103,7 +191,7 @@ func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, max
 			prompt = fmt.Sprintf("Branch results: %s\n%s", data, resultRequest(line.fields(current)))
 			reports = nil
 		}
-		result, err := invokeMachine(context.Background(), machines[current], current, target, prompt)
+		result, err := invokeMachine(ctx, machines[current], current, target, prompt)
 		if err != nil {
 			return err
 		}
@@ -116,7 +204,7 @@ func runFactory(lineDir, runDir string, checkOnly bool, seed, target string, max
 			for _, branch := range branches {
 				prompts[branch] = taskPrompt(seed, runDir, string(work), findings, line.fields(branch))
 			}
-			reports, err = runBranches(machines, branches, target, prompts)
+			reports, err = runBranchesContext(ctx, machines, branches, target, prompts)
 			if err != nil {
 				return err
 			}
@@ -175,6 +263,7 @@ func commitPaths(target, message string, paths []string) error {
 type machine struct {
 	Harness   string `json:"harness"`
 	Model     string `json:"model"`
+	Provider  string `json:"provider"`
 	APIKeyEnv string `json:"api_key_env"`
 	dir       string
 }
@@ -184,7 +273,7 @@ func loadMachine(root, name string) (machine, error) {
 	if err != nil {
 		return machine{}, err
 	}
-	m := machine{Harness: "pi", dir: dir}
+	m := machine{Harness: "pi-rpc-acp", dir: dir}
 	data, err := os.ReadFile(filepath.Join(dir, "machine.json"))
 	if err != nil && !os.IsNotExist(err) {
 		return m, err
@@ -195,18 +284,18 @@ func loadMachine(root, name string) (machine, error) {
 		}
 	}
 	if m.Harness == "" {
-		m.Harness = "pi"
+		m.Harness = "pi-rpc-acp"
 	}
 	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
 		return m, fmt.Errorf("%s instructions: %w", name, err)
 	}
 	login := "auth.json"
-	if filepath.Base(m.Harness) == "claude" {
+	if filepath.Base(m.Harness) == "claude" || filepath.Base(m.Harness) == "claude-agent-acp" {
 		login = ".credentials.json"
 	}
 	if m.APIKeyEnv == "" {
 		m.APIKeyEnv = "ANTHROPIC_API_KEY"
-		if filepath.Base(m.Harness) == "codex" {
+		if filepath.Base(m.Harness) == "codex" || filepath.Base(m.Harness) == "codex-acp" {
 			m.APIKeyEnv = "CODEX_API_KEY"
 		}
 	}
@@ -218,64 +307,16 @@ func loadMachine(root, name string) (machine, error) {
 			return m, fmt.Errorf("%s cannot sign in: copy a login to %s or set %s", name, filepath.Join(dir, login), m.APIKeyEnv)
 		}
 	}
+	if m.Provider == "" {
+		m.Provider, _, _ = strings.Cut(m.Model, "/")
+		if !strings.Contains(m.Model, "/") {
+			m.Provider = "anthropic"
+			if filepath.Base(m.Harness) == "codex-acp" || filepath.Base(m.Harness) == "codex" {
+				m.Provider = "openai"
+			}
+		}
+	}
 	return m, nil
-}
-
-func (m machine) command(ctx context.Context, target, prompt string) *exec.Cmd {
-	var args []string
-	var configEnv string
-	switch filepath.Base(m.Harness) {
-	case "claude":
-		configEnv = "CLAUDE_CONFIG_DIR"
-		args = []string{"--print", "--setting-sources", "user", "--no-session-persistence"}
-	case "codex":
-		configEnv = "CODEX_HOME"
-		args = []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "workspace-write",
-			"-c", "project_doc_max_bytes=0", "-c", `cli_auth_credentials_store="file"`}
-	default:
-		configEnv = "PI_CODING_AGENT_DIR"
-		args = []string{"--print", "--no-session", "--no-context-files", "--append-system-prompt", filepath.Join(m.dir, "AGENTS.md")}
-	}
-	if m.Model != "" {
-		args = append(args, "--model", m.Model)
-	}
-	cmd := exec.CommandContext(ctx, m.Harness, append(args, prompt)...)
-	if ctx.Done() != nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	}
-	cmd.WaitDelay = time.Second
-	cmd.Dir = target
-	for _, variable := range os.Environ() {
-		key, _, _ := strings.Cut(variable, "=")
-		if key != "PI_CODING_AGENT_DIR" && key != "CLAUDE_CONFIG_DIR" && key != "CODEX_HOME" {
-			cmd.Env = append(cmd.Env, variable)
-		}
-	}
-	cmd.Env = append(cmd.Env, configEnv+"="+m.dir)
-	return cmd
-}
-
-func runMachine(m machine, target, prompt string) ([]byte, error) {
-	return runMachineContext(context.Background(), m, target, prompt)
-}
-
-func runMachineContext(ctx context.Context, m machine, target, prompt string) ([]byte, error) {
-	cmd := m.command(ctx, target, prompt)
-
-	var answer bytes.Buffer
-	cmd.Stdout = io.MultiWriter(os.Stdout, &answer)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return nil, err
-	}
-
-	for _, line := range slices.Backward(strings.Split(answer.String(), "\n")) {
-		if json.Valid([]byte(line)) {
-			return []byte(line), nil
-		}
-	}
-	return nil, errNoResult
 }
 
 func pendingWork(target string) ([]byte, error) {

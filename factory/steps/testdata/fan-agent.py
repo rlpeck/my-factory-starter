@@ -17,7 +17,8 @@ assert args[args.index('--model') + 1] == json.loads((config / 'machine.json').r
 assert json.loads((config / 'auth.json').read_text())['test_login'] == role
 instructions = (config / 'AGENTS.md').read_text()
 prompt = args[-1]
-base = Path(sys.argv[0] + '.' + role)
+harness = os.environ.get('FACTORY_TEST_ACP_HARNESS', sys.argv[0])
+base = Path(harness + '.' + role)
 with Path(str(base) + '.calls').open('a') as stream:
     stream.write(str(Path.cwd()) + '\n')
 count = len(Path(str(base) + '.calls').read_text().splitlines())

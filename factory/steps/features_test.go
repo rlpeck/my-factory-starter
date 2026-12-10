@@ -33,6 +33,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	registerLineSteps(sc, s)
 	registerRunSteps(sc, s)
 	registerFanSteps(sc, s)
+	registerWatchingSteps(sc, s)
 
 	sc.Step(`^a copy of the factory$`, s.copyFactory)
 	sc.Step(`^a new target$`, func() error {
@@ -153,7 +154,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 		return s.success()
 	})
 
-	sc.Step(`^pi has been called$`, func() error { return s.wasCalled(filepath.Join(s.root, "bin", "pi")) })
+	sc.Step(`^pi has been called$`, func() error { return s.wasCalled(filepath.Join(s.root, "bin", "pi-rpc-acp")) })
 	sc.Step(`^the doer's chosen harness has been called$`, func() error {
 		if err := s.success(); err != nil {
 			return err
@@ -166,7 +167,7 @@ func InitializeScenario(sc *godog.ScenarioContext, t *testing.T) {
 	})
 	sc.Step(`^pi has not been called$`, func() error { return absent(filepath.Join(s.root, "bin", "pi.calls")) })
 	sc.Step(`^no agent has been called$`, func() error {
-		for _, name := range []string{"pi", "test-agent"} {
+		for _, name := range []string{"pi-rpc-acp", "test-agent", "fan-agent"} {
 			if err := absent(filepath.Join(s.root, "bin", name+".calls")); err != nil {
 				return err
 			}

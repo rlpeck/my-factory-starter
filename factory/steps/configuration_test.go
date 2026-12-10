@@ -32,7 +32,7 @@ func (s *scenario) prepareMachines() error {
 		}
 		config, _ := json.Marshal(map[string]string{
 			"harness": filepath.Join(s.root, "bin", "test-agent"),
-			"model":   "fixture-model", "api_key_env": "ANTHROPIC_API_KEY",
+			"model":   "fixture-model", "api_key_env": "ANTHROPIC_API_KEY", "provider": "anthropic",
 		})
 		if err := os.WriteFile(filepath.Join(dir, "machine.json"), config, 0o644); err != nil {
 			return err
@@ -68,7 +68,7 @@ func (s *scenario) roleExecutable(role string) string {
 	_ = json.Unmarshal(data, &config)
 	harness := config["harness"]
 	if harness == "" {
-		harness = "pi"
+		harness = "pi-rpc-acp"
 	}
 	if !filepath.IsAbs(harness) {
 		harness = filepath.Join(s.root, "bin", harness)
